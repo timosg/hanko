@@ -1,0 +1,217 @@
+//! The desktop app: Tauri commands on top of [`hanko_core::Hanko`], the same core the
+//! `hanko` CLI uses. Every command runs its work off the main thread.
+
+use hanko_core::forge::{self, Forge};
+use hanko_core::{checks, cliscope, native, paths, profiles::Profile, ssh, uninstall, AdoptResult, ApplyResult, DeleteResult, FolderLogin, Hanko, ProfileView, SaveResult};
+use tauri::Manager;
+
+/// Runs blocking work (processes, file IO) off the main thread, with the app's [`Hanko`].
+async fn blocking<T: Send + 'static>(app: tauri::AppHandle, f: impl FnOnce(&Hanko) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || f(&app.state::<Hanko>())).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn list_profiles(app: tauri::AppHandle) -> Result<Vec<ProfileView>, String> {
+    blocking(app, |h| h.profiles()).await
+}
+
+#[tauri::command]
+async fn save_profile(app: tauri::AppHandle, profile: Profile) -> Result<SaveResult, String> {
+    blocking(app, move |h| h.save_profile(profile)).await
+}
+
+#[tauri::command]
+async fn delete_profile(app: tauri::AppHandle, profile_id: String) -> Result<DeleteResult, String> {
+    blocking(app, move |h| h.delete_profile(&profile_id)).await
+}
+
+#[tauri::command]
+async fn apply_git_config(app: tauri::AppHandle, profile_id: String) -> Result<ApplyResult, String> {
+    blocking(app, move |h| h.apply(&profile_id)).await
+}
+
+#[tauri::command]
+async fn git_overview(app: tauri::AppHandle) -> Result<native::GitOverview, String> {
+    blocking(app, |h| h.overview()).await
+}
+
+#[tauri::command]
+async fn adopt_rule(app: tauri::AppHandle, condition: String) -> Result<AdoptResult, String> {
+    blocking(app, move |h| h.adopt_rule(&condition)).await
+}
+
+#[tauri::command]
+async fn set_global_identity(app: tauri::AppHandle, name: String, email: String) -> Result<Option<String>, String> {
+    blocking(app, move |h| h.set_global_identity(&name, &email)).await
+}
+
+#[tauri::command]
+async fn global_logins(app: tauri::AppHandle) -> Result<Vec<forge::ForgeAccounts>, String> {
+    blocking(app, |_| Hanko::global_logins()).await
+}
+
+#[tauri::command]
+async fn global_logout(app: tauri::AppHandle, forge: Forge, host: String) -> Result<(), String> {
+    blocking(app, move |h| h.global_logout(forge, &host)).await
+}
+
+#[tauri::command]
+async fn uninstall_plan(app: tauri::AppHandle) -> Result<uninstall::Plan, String> {
+    blocking(app, |h| h.uninstall_plan()).await
+}
+
+#[tauri::command]
+async fn uninstall_all(app: tauri::AppHandle) -> Result<uninstall::Report, String> {
+    blocking(app, |h| h.uninstall_all()).await
+}
+
+/// Opens the system folder picker (Finder on macOS, Explorer on Windows) and returns the
+/// chosen folder as `~/…` where possible. `start` is the folder it opens in; a path that
+/// does not exist yet opens in its nearest existing parent. `None` if the user cancels.
+#[tauri::command]
+async fn pick_folder(app: tauri::AppHandle, start: Option<String>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = paths::home_dir()?;
+        let start = start
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|s| paths::expand_tilde_with(s.trim(), &home).ok())
+            .and_then(|p| p.ancestors().find(|a| a.is_dir()).map(|a| a.to_path_buf()))
+            .unwrap_or_else(|| home.clone());
+        let picked = app.dialog().file().set_title("Ordner wählen").set_directory(start).blocking_pick_folder();
+        let Some(picked) = picked else { return Ok(None) };
+        let path = picked.into_path().map_err(|e| e.to_string())?;
+        Ok(Some(format!("{}/", paths::contract_tilde_with(&path.to_string_lossy(), &home))))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Closes hanko (after removing everything, before it goes to the bin).
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+async fn wrapper_status(app: tauri::AppHandle) -> Result<cliscope::WrapperStatus, String> {
+    blocking(app, |h| Ok(h.wrapper_status())).await
+}
+
+#[tauri::command]
+async fn wrapper_missing(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    blocking(app, |h| Ok(h.wrapper_missing())).await
+}
+
+#[tauri::command]
+async fn wrapper_install(app: tauri::AppHandle, shell_files: bool) -> Result<cliscope::WrapperChange, String> {
+    blocking(app, move |h| h.wrapper_install(shell_files)).await
+}
+
+#[tauri::command]
+async fn wrapper_remove(app: tauri::AppHandle) -> Result<cliscope::WrapperChange, String> {
+    blocking(app, |h| h.wrapper_remove()).await
+}
+
+#[tauri::command]
+async fn list_ssh_keys(app: tauri::AppHandle) -> Result<Vec<ssh::SshKey>, String> {
+    blocking(app, |_| ssh::list_keys()).await
+}
+
+#[tauri::command]
+async fn ssh_key_exists(app: tauri::AppHandle, path: String) -> Result<bool, String> {
+    blocking(app, move |_| ssh::key_exists(&path)).await
+}
+
+/// Generates a key at the profile's `sshKeyPath` (must be saved first).
+#[tauri::command]
+async fn generate_ssh_key(app: tauri::AppHandle, profile_id: String) -> Result<String, String> {
+    blocking(app, move |h| h.generate_ssh_key(&profile_id)).await
+}
+
+#[tauri::command]
+async fn copy_public_key(app: tauri::AppHandle, profile_id: String) -> Result<String, String> {
+    blocking(app, move |h| h.copy_public_key(&profile_id)).await
+}
+
+#[tauri::command]
+async fn auth_status(app: tauri::AppHandle, profile_id: String) -> Result<forge::AuthStatus, String> {
+    blocking(app, move |h| h.auth_status(&profile_id)).await
+}
+
+/// Logs the folder in. The token only lives in memory: IPC -> this function
+/// -> curl's and the CLI's stdin, and is wiped afterwards.
+#[tauri::command]
+async fn auth_login(app: tauri::AppHandle, profile_id: String, mut token: String) -> Result<FolderLogin, String> {
+    blocking(app, move |h| {
+        let result = h.login(&profile_id, token.trim());
+        forge::wipe(&mut token);
+        result
+    })
+    .await
+}
+
+#[tauri::command]
+async fn auth_logout(app: tauri::AppHandle, profile_id: String) -> Result<forge::AuthStatus, String> {
+    blocking(app, move |h| h.logout(&profile_id)).await
+}
+
+#[tauri::command]
+async fn open_token_page(app: tauri::AppHandle, forge: Forge, host: String) -> Result<(), String> {
+    blocking(app, move |_| {
+        let host = hanko_core::profiles::validate_host(&host)?;
+        forge::open_token_page(forge, &host)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn run_checks(app: tauri::AppHandle, profile_id: String) -> Result<checks::CheckReport, String> {
+    blocking(app, move |h| h.run_checks(&profile_id)).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // Rust side only: the webview gets no `dialog:*` permission, just `pick_folder`.
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let hanko = Hanko::at(app.path().app_data_dir()?)?;
+            // Keep the wrappers' view of the folders, the real binaries and `bin/hanko` current.
+            if let Err(e) = hanko.refresh() {
+                eprintln!("hanko: {e}");
+            }
+            app.manage(hanko);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_profiles,
+            save_profile,
+            delete_profile,
+            apply_git_config,
+            list_ssh_keys,
+            ssh_key_exists,
+            generate_ssh_key,
+            copy_public_key,
+            auth_status,
+            auth_login,
+            auth_logout,
+            open_token_page,
+            run_checks,
+            git_overview,
+            adopt_rule,
+            set_global_identity,
+            global_logins,
+            global_logout,
+            wrapper_status,
+            wrapper_missing,
+            wrapper_install,
+            wrapper_remove,
+            uninstall_plan,
+            uninstall_all,
+            quit_app,
+            pick_folder,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

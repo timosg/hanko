@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wrapper-missing"
+description = "Enables the wrapper_missing command without any pre-configured scope."
+commands.allow = ["wrapper_missing"]
+
+[[permission]]
+identifier = "deny-wrapper-missing"
+description = "Denies the wrapper_missing command without any pre-configured scope."
+commands.deny = ["wrapper_missing"]

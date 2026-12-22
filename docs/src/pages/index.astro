@@ -1,0 +1,601 @@
+---
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+import "@fontsource-variable/newsreader";
+import Seal from "../components/Seal.astro";
+import FolderDemo from "../components/FolderDemo.astro";
+import Terminal from "../components/Terminal.astro";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const u = (p: string) => `${base}/${p}`;
+const repo = "https://github.com/timosg/hanko";
+const title = "hanko: Git-Identität pro Ordner";
+const description =
+  "Name, E-Mail, SSH-Schlüssel und GitLab/GitHub-Token pro Ordner. Für Terminal und macOS.";
+
+const status = [
+  { t: "hanko  Git-Identität pro Ordner", c: "head" },
+  { t: "" },
+  { t: "  ● firma   ~/code/firma/", c: "on" },
+  { t: "            Mara Lind <mara@firma.example>" },
+  { t: "            ● ~/.ssh/id_ed25519_firma", c: "on" },
+  { t: "            ● glab · git.firma.example", c: "on" },
+  { t: "" },
+  { t: "  ● oss     ~/code/oss/", c: "on" },
+  { t: "            Mara Lind <mara@users.noreply.github.com>" },
+  { t: "            ● ~/.ssh/id_ed25519_oss", c: "on" },
+  { t: "            ● gh · github.com", c: "on" },
+  { t: "" },
+  { t: "  Überall sonst: Mara Lind <mara@example.org>", c: "dim" },
+] as const;
+
+const features = [
+  {
+    icon: "M4 6h16M4 12h10M4 18h7",
+    title: "Name und E-Mail",
+    text: "Gelten für jedes Repo im Ordner. Eine includeIf-Regel, kein Hook.",
+    href: "konzepte/gitconfig/",
+  },
+  {
+    icon: "M15 7a4 4 0 1 1-3.9 4.9L4 19v-3h3v-3h3l1.1-1.1A4 4 0 0 1 15 7z",
+    title: "SSH-Schlüssel pro Ordner",
+    text: "Jeder Ordner pusht mit seinem eigenen Schlüssel, und nur mit dem.",
+    href: "konzepte/ssh/",
+  },
+  {
+    icon: "M12 3l8 4v5c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V7z",
+    title: "Ein Token pro Ordner",
+    text: "glab und gh sind nur im Ordner angemeldet. Bei GitHub auch mit einem Token je Organisation.",
+    href: "konzepte/glab-gh/",
+  },
+  {
+    icon: "M4 12h4l3-8 4 16 3-8h2",
+    title: "Prüft, statt zu raten",
+    text: "hanko check fragt git, ssh und den Server, ob E-Mail, Schlüssel und Token stimmen.",
+    href: "cli/befehle/#hanko-check-ordner-doctor",
+  },
+  {
+    icon: "M8 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h3M16 4h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-3M9 12h6",
+    title: "Übernimmt, was schon da ist",
+    text: "Deine eigenen includeIf-Regeln erscheinen als Ordner. hanko ändert sie erst, wenn du es willst.",
+    href: "konzepte/bestehende-regeln/",
+  },
+  {
+    icon: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4",
+    title: "CLI und App",
+    text: "Ein Programm, dieselben Daten. Was du im Terminal einrichtest, steht in der App.",
+    href: "start/was-ist-hanko/",
+  },
+];
+---
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href={u("favicon.svg")} type="image/svg+xml" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#f6f1e8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a1714" media="(prefers-color-scheme: dark)" />
+    <script is:inline>
+      // Follow the theme chosen in the docs (Starlight stores it under this key).
+      try {
+        const t = localStorage.getItem("starlight-theme");
+        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div class="grain" aria-hidden="true"></div>
+
+    <header class="nav">
+      <a class="brand" href={u("")}>
+        <Seal size="1.9rem" animate={false} />
+        <span>hanko</span>
+      </a>
+      <nav aria-label="Hauptnavigation">
+        <a href={u("start/installation/")}>Installation</a>
+        <a href={u("cli/befehle/")}>Befehle</a>
+        <a href={u("konzepte/gitconfig/")}>So funktioniert es</a>
+        <a class="gh" href={repo} aria-label="hanko auf GitHub">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.53-1.33-1.29-1.69-1.29-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+        </a>
+      </nav>
+    </header>
+
+    <main>
+      <!-- Hero -->
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="kanji" lang="ja">判子</span> der Namensstempel für Git</p>
+          <h1>Jeder Ordner trägt <em>seinen eigenen</em> Stempel.</h1>
+          <p class="lede">
+            Firma, Kunde, Open Source: Jeder Ordner hat seinen Namen, seine E-Mail, seinen SSH-Schlüssel und sein Token.
+            Nie wieder ein Commit mit der falschen Adresse.
+          </p>
+          <div class="cta">
+            <a class="btn primary" href={u("start/installation/")}>
+              Installieren
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+            <a class="btn ghost" href={u("start/erster-ordner/")}>Ersten Ordner einrichten</a>
+          </div>
+          <button class="copy" type="button" data-copy="hanko add ~/code/firma --email du@firma.de --new-key">
+            <span class="dim">$</span> hanko add ~/code/firma --email du@firma.de --new-key
+            <span class="copy-hint" aria-live="polite">kopieren</span>
+          </button>
+          <p class="meta">macOS · CLI und App · Rust + Tauri · Open Source</p>
+        </div>
+        <div class="hero-art">
+          <div class="halo" aria-hidden="true"></div>
+          <div class="seal-wrap">
+            <Seal />
+          </div>
+          <span class="vert" lang="ja" aria-hidden="true">判子</span>
+        </div>
+      </section>
+
+      <!-- Demo -->
+      <section class="band reveal">
+        <div class="split">
+          <div>
+            <p class="kicker">Das Prinzip</p>
+            <h2>Du wechselst den Ordner.<br />Git wechselt die Identität.</h2>
+            <p>
+              Dahinter steckt <code>includeIf "gitdir:…"</code> aus Git selbst. Kein Dienst, kein Hook.
+              Wähle einen Ordner und sieh, wer den nächsten Commit unterschreibt.
+            </p>
+            <a class="more" href={u("konzepte/gitconfig/")}>Was genau in ~/.gitconfig steht →</a>
+          </div>
+          <FolderDemo />
+        </div>
+      </section>
+
+      <!-- Terminal -->
+      <section class="band reveal">
+        <div class="split reverse">
+          <Terminal command="hanko" lines={status as any} />
+          <div>
+            <p class="kicker">Im Terminal</p>
+            <h2>Ein Befehl, und du siehst alles.</h2>
+            <p>Jede Ausgabe gibt es auch als <code>--json</code> für Skripte.</p>
+            <ul class="cmds">
+              <li><code>hanko add</code><span>Ordner einrichten, auf Wunsch mit neuem Schlüssel</span></li>
+              <li><code>hanko login</code><span>Token für genau diesen Ordner hinterlegen</span></li>
+              <li><code>hanko which</code><span>zeigen, was hier gerade gilt</span></li>
+              <li><code>hanko check</code><span>E-Mail, SSH und Token wirklich prüfen</span></li>
+                          </ul>
+            <a class="more" href={u("cli/befehle/")}>Alle Befehle →</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features -->
+      <section class="band reveal">
+        <p class="kicker center">Was hanko erledigt</p>
+        <h2 class="center">Alles, was zu einer Identität gehört.</h2>
+        <div class="grid">
+          {features.map((f, i) => (
+            <a class="feature" href={u(f.href)} style={`--i:${i}`}>
+              <span class="f-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={f.icon} fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <h3>{f.title}</h3>
+              <p>{f.text}</p>
+            </a>
+          ))}
+        </div>
+      </section>
+
+      <!-- gitconfig -->
+      <section class="band reveal">
+        <div class="split">
+          <div>
+            <p class="kicker">Keine Blackbox</p>
+            <h2>Lesbar, rückgängig zu machen, mit Backup.</h2>
+            <p>
+              hanko schreibt nur zwischen seine Markierungen und sichert <code>~/.gitconfig</code> vor jeder Änderung.
+              <code>hanko uninstall</code> baut alles zurück.
+            </p>
+            <a class="more" href={u("mehr/entfernen/")}>hanko vollständig entfernen →</a>
+          </div>
+          <figure class="file">
+            <figcaption><span>~/.gitconfig</span><span class="tag">von hanko verwaltet</span></figcaption>
+            <pre><code><span class="c-k">[user]</span>
+	name = Mara Lind
+	email = mara@example.org
+<span class="c-mark"># &gt;&gt;&gt; hanko &gt;&gt;&gt;</span>
+<span class="c-hl"><span class="c-k">[includeIf "gitdir:~/code/firma/"]</span>
+    path = ~/.gitconfig-firma</span>
+<span class="c-hl"><span class="c-k">[includeIf "gitdir:~/code/oss/"]</span>
+    path = ~/.gitconfig-oss</span>
+<span class="c-mark"># &lt;&lt;&lt; hanko &lt;&lt;&lt;</span></code></pre>
+            <figcaption><span>~/.gitconfig-firma</span></figcaption>
+            <pre><code><span class="c-c"># Managed by hanko (profile "firma").</span>
+<span class="c-k">[user]</span>
+	name = "Mara Lind"
+	email = "mara@firma.example"
+<span class="c-k">[core]</span>
+	sshCommand = ssh -i ~/.ssh/id_ed25519_firma -o IdentitiesOnly=yes</code></pre>
+          </figure>
+        </div>
+      </section>
+
+      <!-- Security -->
+      <section class="band reveal">
+        <p class="kicker center">Sicherheit</p>
+        <h2 class="center">Dein Token nimmt den kürzesten Weg.</h2>
+        <ol class="flow">
+          <li><b>Passwortfeld</b><span>wird sofort geleert</span></li>
+          <li><b>Prüfung</b><span>der Server bestätigt das Token</span></li>
+          <li><b>Schlüsselbund</b><span>einziger Ort, an dem es liegt</span></li>
+          <li><b>glab / gh</b><span>bekommen es nur im Ordner</span></li>
+        </ol>
+        <p class="center narrow">
+          Nie als Argument, nie in einer Datei, nie im Log.{" "}
+          <a href={u("mehr/sicherheit/")}>Mehr zur Sicherheit</a>
+        </p>
+      </section>
+
+      <!-- CTA -->
+      <section class="final reveal">
+        <Seal size="5.5rem" animate={false} class="final-seal" />
+        <h2>Stempel drauf.</h2>
+        <p>Bauen, einen Ordner einrichten, fertig.</p>
+        <div class="cta center">
+          <a class="btn primary" href={u("start/installation/")}>Zur Installation</a>
+          <a class="btn ghost" href={repo}>Quellcode auf GitHub</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span><Seal size="1.1rem" animate={false} /> hanko</span>
+      <span>Git-Identität pro Ordner. Für macOS.</span>
+      <a href={u("start/was-ist-hanko/")}>Dokumentation</a>
+    </footer>
+
+    <script>
+      // Scroll reveal
+      const io = new IntersectionObserver(
+        (es) => es.forEach((e) => e.isIntersecting && (e.target.classList.add("shown"), io.unobserve(e.target))),
+        { threshold: 0.12, rootMargin: "0px 0px -8% 0px" },
+      );
+      document.documentElement.classList.add("js");
+      document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+
+      // Copy button
+      for (const b of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
+        b.addEventListener("click", async () => {
+          const hint = b.querySelector(".copy-hint")!;
+          try {
+            await navigator.clipboard.writeText(b.dataset.copy!);
+            hint.textContent = "kopiert ✓";
+          } catch {
+            hint.textContent = "nicht möglich";
+          }
+          setTimeout(() => (hint.textContent = "kopieren"), 1800);
+        });
+      }
+
+      // The seal leans slightly toward the pointer.
+      const art = document.querySelector<HTMLElement>(".hero-art");
+      if (art && matchMedia("(pointer: fine) and (prefers-reduced-motion: no-preference)").matches) {
+        addEventListener("pointermove", (e) => {
+          const x = e.clientX / innerWidth - 0.5, y = e.clientY / innerHeight - 0.5;
+          art.style.setProperty("--rx", `${(-y * 8).toFixed(2)}deg`);
+          art.style.setProperty("--ry", `${(x * 10).toFixed(2)}deg`);
+        });
+      }
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    color-scheme: light dark;
+    --sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+    --mono: "Geist Mono Variable", ui-monospace, monospace;
+    --serif: "Newsreader Variable", "New York", "Iowan Old Style", ui-serif, Georgia, serif;
+    --jp: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+
+    --paper: oklch(0.972 0.012 80);
+    --card: oklch(0.99 0.007 85);
+    --soft: oklch(0.94 0.014 78);
+    --ink: oklch(0.24 0.02 50);
+    --muted: oklch(0.5 0.025 60);
+    --line: oklch(0.88 0.02 72);
+    --seal: oklch(0.57 0.19 30);
+    --hi: oklch(1 0 0 / 0.7);
+    --shadow: oklch(0.4 0.05 50 / 0.35);
+    --blend: multiply;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: oklch(0.19 0.012 55);
+      --card: oklch(0.23 0.014 55);
+      --soft: oklch(0.27 0.014 55);
+      --ink: oklch(0.93 0.015 80);
+      --muted: oklch(0.7 0.02 70);
+      --line: oklch(0.32 0.016 55);
+      --seal: oklch(0.66 0.19 33);
+      --hi: oklch(1 0 0 / 0.04);
+      --shadow: oklch(0 0 0 / 0.7);
+      --blend: screen;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: oklch(0.19 0.012 55);
+    --card: oklch(0.23 0.014 55);
+    --soft: oklch(0.27 0.014 55);
+    --ink: oklch(0.93 0.015 80);
+    --muted: oklch(0.7 0.02 70);
+    --line: oklch(0.32 0.016 55);
+    --seal: oklch(0.66 0.19 33);
+    --hi: oklch(1 0 0 / 0.04);
+    --shadow: oklch(0 0 0 / 0.7);
+    --blend: screen;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 1rem/1.6 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  a { color: inherit; }
+  code { font-family: var(--mono); font-size: 0.88em; }
+  p code, li code { padding: 0.08em 0.35em; border-radius: 0.35rem; background: var(--soft); border: 1px solid var(--line); }
+  ::selection { background: color-mix(in oklch, var(--seal) 30%, transparent); }
+
+  .grain {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 100;
+    opacity: 0.08;
+    mix-blend-mode: var(--blend);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.45  0 0 0 0 0.36  0 0 0 0 0.27  0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+
+  /* Nav */
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.9rem clamp(1rem, 4vw, 3rem);
+    backdrop-filter: blur(14px) saturate(1.2);
+    background: color-mix(in oklch, var(--paper) 78%, transparent);
+    border-bottom: 1px solid color-mix(in oklch, var(--line) 60%, transparent);
+  }
+  .brand { display: inline-flex; align-items: center; gap: 0.6rem; text-decoration: none; font: 500 1.4rem/1 var(--serif); }
+  .nav nav { display: flex; align-items: center; gap: clamp(0.6rem, 2vw, 1.6rem); font-size: 0.92rem; }
+  .nav nav a { text-decoration: none; color: var(--muted); transition: color 0.15s; }
+  .nav nav a:hover { color: var(--ink); }
+  .gh svg { width: 1.25rem; height: 1.25rem; display: block; }
+  @media (max-width: 700px) { .nav nav a:not(.gh):not(:first-child) { display: none; } }
+
+  main { position: relative; z-index: 1; }
+
+  /* Hero */
+  .hero {
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    align-items: center;
+    gap: clamp(2rem, 5vw, 5rem);
+    max-width: 76rem;
+    margin: 0 auto;
+    padding: clamp(3rem, 9vh, 7rem) clamp(1.25rem, 4vw, 3rem) clamp(3rem, 8vh, 6rem);
+    min-height: min(52rem, calc(100svh - 4rem));
+  }
+  .eyebrow { display: inline-flex; align-items: center; gap: 0.6rem; margin: 0 0 1.4rem; font-size: 0.85rem; letter-spacing: 0.04em; color: var(--muted); }
+  .kanji { font-family: var(--jp); color: var(--seal); font-size: 1.05rem; padding: 0.15rem 0.45rem; border: 1.5px solid var(--seal); border-radius: 0.35rem; }
+  h1, h2, h3 { font-family: var(--serif); font-weight: 450; letter-spacing: -0.015em; }
+  h1 { font-size: clamp(2.6rem, 5.4vw, 4.7rem); line-height: 1.02; margin: 0 0 1.5rem; text-wrap: balance; }
+  h1 em { font-style: italic; color: var(--seal); }
+  .lede { font-size: clamp(1.05rem, 1.4vw, 1.2rem); color: var(--muted); max-width: 36rem; margin: 0 0 2rem; text-wrap: pretty; }
+
+  .cta { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+  .cta.center { justify-content: center; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.8rem 1.25rem;
+    border-radius: 0.8rem;
+    font-weight: 600;
+    font-size: 0.95rem;
+    text-decoration: none;
+    transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s;
+  }
+  .btn svg { width: 1.05rem; height: 1.05rem; transition: transform 0.2s; }
+  .btn.primary { background: var(--seal); color: white; box-shadow: 0 10px 30px -10px color-mix(in oklch, var(--seal) 70%, transparent), 0 1px 0 oklch(1 0 0 / 0.25) inset; }
+  .btn.primary:hover { transform: translateY(-1px); box-shadow: 0 16px 36px -12px color-mix(in oklch, var(--seal) 80%, transparent); }
+  .btn.primary:hover svg { transform: translateX(3px); }
+  .btn.ghost { border: 1px solid var(--line); background: var(--card); }
+  .btn.ghost:hover { border-color: var(--muted); }
+  .btn:focus-visible, .copy:focus-visible, .feature:focus-visible { outline: 2px solid var(--seal); outline-offset: 3px; }
+
+  .copy {
+    all: unset;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 1.6rem;
+    max-width: 100%;
+    width: fit-content;
+    padding: 0.65rem 0.9rem;
+    border-radius: 0.7rem;
+    border: 1px dashed var(--line);
+    font: 0.82rem var(--mono);
+    color: var(--ink);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .copy:hover { border-color: var(--seal); }
+  .copy .dim { color: var(--seal); }
+  .copy-hint { margin-left: 0.6rem; font: 600 0.7rem var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .meta { margin-top: 1.4rem; font-size: 0.8rem; color: var(--muted); letter-spacing: 0.03em; }
+
+  .hero-art { position: relative; display: grid; place-items: center; aspect-ratio: 1; perspective: 900px; }
+  .seal-wrap {
+    width: 78%;
+    transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+    transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+    filter: drop-shadow(0 24px 40px color-mix(in oklch, var(--seal) 35%, transparent));
+  }
+  .halo {
+    position: absolute;
+    inset: 4%;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 45%, color-mix(in oklch, var(--seal) 22%, transparent), transparent 62%),
+      repeating-radial-gradient(circle at 50% 50%, transparent 0 22px, color-mix(in oklch, var(--line) 55%, transparent) 22px 23px);
+    mask: radial-gradient(circle, black 30%, transparent 70%);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .halo { animation: breathe 7s ease-in-out infinite; }
+  }
+  @keyframes breathe { 50% { transform: scale(1.05); opacity: 0.8; } }
+  .vert {
+    position: absolute;
+    right: -0.5rem;
+    top: 8%;
+    writing-mode: vertical-rl;
+    font: 2.6rem/1 var(--jp);
+    letter-spacing: 0.3em;
+    color: var(--seal);
+    opacity: 0.18;
+  }
+
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; min-height: 0; text-align: left; }
+    .hero-art { order: -1; width: min(18rem, 70%); margin: 0 auto; }
+    .vert { display: none; }
+  }
+
+  /* Bands */
+  .band { max-width: 76rem; margin: 0 auto; padding: clamp(3.5rem, 9vw, 7rem) clamp(1.25rem, 4vw, 3rem); border-top: 1px solid color-mix(in oklch, var(--line) 55%, transparent); }
+  .split { display: grid; grid-template-columns: 1fr 1.1fr; gap: clamp(2rem, 5vw, 5rem); align-items: center; }
+  .split.reverse { grid-template-columns: 1.1fr 1fr; }
+  @media (max-width: 860px) { .split, .split.reverse { grid-template-columns: 1fr; } .split.reverse > :first-child { order: 2; } }
+  .kicker { font: 600 0.75rem var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--seal); margin: 0 0 0.8rem; }
+  h2 { font-size: clamp(2rem, 3.8vw, 3.1rem); line-height: 1.08; margin: 0 0 1.2rem; text-wrap: balance; }
+  .band p { color: var(--muted); font-size: 1.05rem; text-wrap: pretty; }
+  .center { text-align: center; }
+  .narrow { max-width: 44rem; margin: 2rem auto 0; }
+  .narrow a { color: var(--seal); }
+  .more { display: inline-block; margin-top: 0.6rem; color: var(--seal); text-decoration: none; font-weight: 600; }
+  .more:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+  .cmds { list-style: none; padding: 0; margin: 1.4rem 0; display: grid; gap: 0.55rem; }
+  .cmds li { display: grid; grid-template-columns: 7.5rem 1fr; gap: 1rem; align-items: baseline; font-size: 0.95rem; }
+  .cmds li code { color: var(--seal); justify-self: start; }
+
+  /* Features */
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 3rem; }
+  @media (max-width: 960px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+  .feature {
+    position: relative;
+    display: block;
+    text-decoration: none;
+    padding: 1.6rem;
+    border-radius: 1.1rem;
+    background: var(--card);
+    border: 1px solid var(--line);
+    box-shadow: 0 1px 0 var(--hi) inset;
+    transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.2s, box-shadow 0.25s;
+    overflow: hidden;
+  }
+  .feature::after {
+    content: "";
+    position: absolute;
+    right: -1.6rem;
+    bottom: -1.6rem;
+    width: 5rem;
+    height: 5rem;
+    border: 3px solid var(--seal);
+    border-radius: 1rem;
+    opacity: 0;
+    transform: rotate(-12deg) scale(1.4);
+    transition: opacity 0.3s, transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  }
+  .feature:hover { transform: translateY(-3px); border-color: color-mix(in oklch, var(--seal) 45%, var(--line)); box-shadow: 0 24px 40px -28px var(--shadow); }
+  .feature:hover::after { opacity: 0.18; transform: rotate(-12deg) scale(1); }
+  .f-icon { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 0.75rem; background: color-mix(in oklch, var(--seal) 12%, transparent); color: var(--seal); }
+  .f-icon svg { width: 1.3rem; height: 1.3rem; }
+  .feature h3 { font-size: 1.35rem; margin: 1.1rem 0 0.5rem; }
+  .feature p { margin: 0; font-size: 0.95rem; color: var(--muted); }
+
+  /* gitconfig file */
+  .file { margin: 0; border-radius: 1.1rem; border: 1px solid var(--line); background: var(--card); overflow: hidden; box-shadow: 0 30px 60px -36px var(--shadow); }
+  .file figcaption { display: flex; justify-content: space-between; align-items: center; padding: 0.65rem 1rem; font: 0.78rem var(--mono); color: var(--muted); background: var(--soft); border-bottom: 1px solid var(--line); }
+  .file pre + figcaption { border-top: 1px solid var(--line); }
+  .tag { font: 600 0.68rem var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--seal); padding: 0.2rem 0.5rem; border: 1px solid currentColor; border-radius: 0.4rem; }
+  .file pre { margin: 0; padding: 1rem 1.1rem; font: 0.8rem/1.65 var(--mono); overflow-x: auto; tab-size: 4; }
+  .c-k { color: var(--seal); }
+  .c-c { color: var(--muted); font-style: italic; }
+  .c-mark { color: var(--muted); }
+  .c-hl { display: inline-block; width: calc(100% + 2.2rem); margin: 0 -1.1rem; padding: 0 1.1rem; background: color-mix(in oklch, var(--seal) 9%, transparent); box-shadow: inset 3px 0 0 var(--seal); }
+
+  /* Token flow */
+  .flow { list-style: none; counter-reset: s; padding: 0; margin: 3rem auto 0; max-width: 64rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; position: relative; }
+  .flow::before { content: ""; position: absolute; left: 12%; right: 12%; top: 1.4rem; border-top: 2px dashed color-mix(in oklch, var(--seal) 45%, transparent); }
+  .flow li { position: relative; counter-increment: s; text-align: center; display: grid; gap: 0.35rem; justify-items: center; align-content: start; }
+  .flow li::before {
+    content: counter(s);
+    display: grid;
+    place-items: center;
+    width: 2.8rem;
+    height: 2.8rem;
+    border-radius: 0.8rem;
+    border: 2px solid var(--seal);
+    background: var(--paper);
+    color: var(--seal);
+    font: 600 1.1rem var(--serif);
+    transform: rotate(-6deg);
+    margin-bottom: 0.4rem;
+  }
+  .flow b { font-family: var(--serif); font-size: 1.2rem; font-weight: 500; }
+  .flow span { font-size: 0.88rem; color: var(--muted); max-width: 13rem; }
+  @media (max-width: 760px) { .flow { grid-template-columns: 1fr 1fr; row-gap: 2rem; } .flow::before { display: none; } }
+
+  /* Final */
+  .final { text-align: center; padding: clamp(4rem, 10vw, 8rem) 1.25rem; border-top: 1px solid color-mix(in oklch, var(--line) 55%, transparent); background: radial-gradient(ellipse at 50% 30%, color-mix(in oklch, var(--seal) 10%, transparent), transparent 60%); }
+  .final-seal { margin: 0 auto 1.5rem; transform: rotate(-6deg); }
+  .final h2 { font-size: clamp(2.4rem, 5vw, 4rem); }
+  .final p { color: var(--muted); margin: 0 auto 2rem; max-width: 30rem; }
+
+  .foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; max-width: 76rem; margin: 0 auto; padding: 2rem clamp(1.25rem, 4vw, 3rem) 3rem; font-size: 0.85rem; color: var(--muted); border-top: 1px solid color-mix(in oklch, var(--line) 55%, transparent); }
+  .foot span:first-child { display: inline-flex; align-items: center; gap: 0.45rem; font: 500 1rem var(--serif); color: var(--ink); }
+  .foot a { color: var(--seal); text-decoration: none; }
+
+  /* Reveal (only when JS runs; without it everything is visible) */
+  @media (prefers-reduced-motion: no-preference) {
+    .js .reveal { opacity: 0; transform: translateY(28px); transition: opacity 0.8s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); }
+    .js .reveal.shown { opacity: 1; transform: none; }
+    .js .reveal .feature { opacity: 0; transform: translateY(16px); transition: opacity 0.6s ease calc(var(--i) * 70ms), transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--i) * 70ms), border-color 0.2s, box-shadow 0.25s; }
+    .js .reveal.shown .feature { opacity: 1; transform: none; }
+    .js .reveal.shown .feature:hover { transform: translateY(-3px); }
+    .hero-copy > * { animation: rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+    .hero-copy > :nth-child(2) { animation-delay: 0.08s; }
+    .hero-copy > :nth-child(3) { animation-delay: 0.16s; }
+    .hero-copy > :nth-child(4) { animation-delay: 0.24s; }
+    .hero-copy > :nth-child(5) { animation-delay: 0.32s; }
+    .hero-copy > :nth-child(6) { animation-delay: 0.4s; }
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+</style>

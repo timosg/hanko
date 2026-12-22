@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wrapper-status"
+description = "Enables the wrapper_status command without any pre-configured scope."
+commands.allow = ["wrapper_status"]
+
+[[permission]]
+identifier = "deny-wrapper-status"
+description = "Denies the wrapper_status command without any pre-configured scope."
+commands.deny = ["wrapper_status"]

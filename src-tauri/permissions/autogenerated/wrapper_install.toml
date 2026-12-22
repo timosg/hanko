@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wrapper-install"
+description = "Enables the wrapper_install command without any pre-configured scope."
+commands.allow = ["wrapper_install"]
+
+[[permission]]
+identifier = "deny-wrapper-install"
+description = "Denies the wrapper_install command without any pre-configured scope."
+commands.deny = ["wrapper_install"]

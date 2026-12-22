@@ -1,0 +1,27 @@
+[package]
+name = "hanko"
+description = "hanko: per-folder Git identity, SSH key and glab/gh login"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+# `hanko-app` here so it does not collide with the CLI's `hanko` in the shared target folder;
+# the bundle renames it to `hanko` (`mainBinaryName` in tauri.conf.json).
+[[bin]]
+name = "hanko-app"
+path = "src/main.rs"
+
+[lib]
+name = "hanko_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+hanko-core = { path = "../crates/hanko-core" }
+hanko-cli = { path = "../crates/hanko-cli" }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+tauri-plugin-dialog = "2"

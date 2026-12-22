@@ -1,0 +1,37 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Main window: only the app's own commands plus window dragging for the overlay title bar. No shell, fs or opener plugin.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "allow-list-profiles",
+    "allow-save-profile",
+    "allow-delete-profile",
+    "allow-apply-git-config",
+    "allow-list-ssh-keys",
+    "allow-ssh-key-exists",
+    "allow-generate-ssh-key",
+    "allow-copy-public-key",
+    "allow-auth-status",
+    "allow-auth-login",
+    "allow-auth-logout",
+    "allow-open-token-page",
+    "allow-run-checks",
+    "allow-git-overview",
+    "allow-adopt-rule",
+    "allow-set-global-identity",
+    "allow-global-logins",
+    "allow-global-logout",
+    "allow-wrapper-status",
+    "allow-wrapper-missing",
+    "allow-wrapper-install",
+    "allow-wrapper-remove",
+    "allow-uninstall-plan",
+    "allow-uninstall-all",
+    "allow-quit-app",
+    "allow-pick-folder"
+  ]
+}

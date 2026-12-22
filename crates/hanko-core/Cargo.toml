@@ -1,0 +1,16 @@
+[package]
+name = "hanko-core"
+description = "hanko core: per-folder Git identity, SSH key and glab/gh login (shared by the CLI and the app)"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+jiff = "1"
+
+[dev-dependencies]
+tempfile = "3"

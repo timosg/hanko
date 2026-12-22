@@ -1,0 +1,73 @@
+---
+title: Installation
+description: hanko als App bauen oder nur die CLI installieren.
+sidebar:
+  order: 2
+---
+
+import { Tabs, TabItem, Steps, Aside } from "@astrojs/starlight/components";
+
+hanko läuft auf **macOS**. Zum Bauen brauchst du [Rust](https://rustup.rs) und [Bun](https://bun.sh), für die App zusätzlich die
+Xcode Command Line Tools (`xcode-select --install`). Für die Anmeldung pro Ordner sollten `glab` und/oder `gh` installiert sein,
+zum Beispiel über Homebrew.
+
+<Tabs>
+  <TabItem label="App + CLI">
+    <Steps>
+    1. Quellcode holen und Abhängigkeiten installieren:
+
+       ```sh
+       git clone https://github.com/timosg/hanko.git
+       cd hanko
+       bun install
+       ```
+
+    2. App bauen:
+
+       ```sh
+       bun run tauri build
+       # → target/release/bundle/macos/hanko.app
+       # → target/release/bundle/dmg/hanko_<version>_<arch>.dmg
+       ```
+
+    3. In den Programme-Ordner kopieren:
+
+       ```sh
+       cp -R target/release/bundle/macos/hanko.app /Applications/
+       ```
+
+    4. `hanko` ins Terminal bringen: In der App unter *glab und gh pro Ordner* auf **Einrichten** klicken, oder:
+
+       ```sh
+       /Applications/hanko.app/Contents/MacOS/hanko shell install
+       ```
+
+       Das legt `hanko` als Link auf die App-Binary in `~/Library/Application Support/io.github.timosg.hanko/bin` und verlinkt es
+       in `~/.local/bin`. Die App frischt den Link bei jedem Start auf.
+    </Steps>
+  </TabItem>
+  <TabItem label="Nur CLI">
+    ```sh
+    git clone https://github.com/timosg/hanko.git
+    cd hanko
+    cargo install --path crates/hanko-cli
+    # → ~/.cargo/bin/hanko
+    ```
+
+    Mit `hanko app` öffnest du später die App, falls sie installiert ist.
+  </TabItem>
+</Tabs>
+
+<Aside type="caution" title="Nicht signiert">
+Die App ist nicht mit einer Developer-ID signiert. Auf dem Mac, auf dem du sie gebaut hast, startet sie normal. Auf anderen Macs
+blockiert macOS den ersten Start. Klicke dann unter *Systemeinstellungen → Datenschutz & Sicherheit* auf **Dennoch öffnen**.
+</Aside>
+
+## Prüfen
+
+```sh
+hanko --version
+hanko            # Überblick, anfangs ohne Ordner
+```
+
+Weiter mit [Dein erster Ordner](../erster-ordner/).

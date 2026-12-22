@@ -1,0 +1,76 @@
+---
+title: Dein erster Ordner
+description: In zwei Minuten einen Ordner mit eigener Identität, eigenem SSH-Schlüssel und eigener Anmeldung einrichten.
+sidebar:
+  order: 3
+---
+
+import { Steps, Tabs, TabItem, Aside } from "@astrojs/starlight/components";
+
+<Tabs syncKey="surface">
+  <TabItem label="Terminal">
+    <Steps>
+    1. **Standard-Identität setzen.** Sie gilt überall, wo kein hanko-Ordner greift:
+
+       ```sh
+       hanko global set --name "Mara Lind" --email mara@example.org
+       ```
+
+    2. **Ordner einrichten.** Mit eigener E-Mail, neuem SSH-Schlüssel und glab-Anmeldung beim Firmen-GitLab:
+
+       ```sh
+       hanko add ~/code/firma --email mara@firma.example --new-key --gitlab git.firma.example
+       ```
+
+       ```txt title="Ausgabe"
+       ✓ „firma“ eingerichtet: ~/code/firma/
+         Commits darin laufen als Mara Lind <mara@firma.example>
+         Sicherung: ~/.gitconfig.bak-20261222-065940
+
+         Neuer SSH-Schlüssel ~/.ssh/id_ed25519_firma. Public Key:
+         ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… mara@firma.example
+         Auf git.firma.example unter Einstellungen → SSH Keys einfügen (`hanko key firma --copy`).
+
+         Als Nächstes: `hanko login firma`
+       ```
+
+    3. **Public Key eintragen.** `hanko key firma --copy` legt ihn in die Zwischenablage. Füge ihn bei GitLab bzw. GitHub unter
+       *Einstellungen → SSH Keys* ein.
+
+    4. **glab/gh anmelden.** Das Token wird verdeckt abgefragt (oder mit `--token-stdin` aus einem Passwortmanager gelesen):
+
+       ```sh
+       hanko login firma --open   # öffnet vorher die Seite zum Erstellen eines Tokens
+       ```
+
+    5. **Prüfen.**
+
+       ```sh
+       cd ~/code/firma/irgendein-repo
+       hanko which
+       hanko check firma
+       ```
+
+       ```txt title="hanko which"
+       Mara Lind <mara@firma.example>
+       aus hanko-Ordner „firma“
+       SSH: ~/.ssh/id_ed25519_firma
+       ```
+    </Steps>
+  </TabItem>
+  <TabItem label="App">
+    <Steps>
+    1. App öffnen und auf **Neuer Ordner** klicken.
+    2. **Ordner** wählen: Die Identität gilt für alle Git-Repos darin.
+    3. **Identität**: Name und E-Mail für Commits in diesem Ordner.
+    4. **SSH-Schlüssel**: vorhandenen wählen oder einen neuen erzeugen lassen. Den Public Key kannst du direkt kopieren.
+    5. **glab/gh-Token**: optional, für GitLab oder GitHub.
+    6. Mit einem Klick erledigt hanko alles: Profil speichern, Schlüssel erzeugen, aktivieren, anmelden. Jeder Schritt zeigt seinen Fortschritt.
+    </Steps>
+  </TabItem>
+</Tabs>
+
+<Aside type="tip" title="glab und gh nur in diesem Ordner">
+Damit `glab` und `gh` im Terminal wirklich nur im Ordner angemeldet sind, einmal `hanko shell install` ausführen (oder in der App
+**Einrichten** klicken). Details unter [glab und gh pro Ordner](../../konzepte/glab-gh/).
+</Aside>
