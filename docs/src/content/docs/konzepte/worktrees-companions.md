@@ -33,11 +33,11 @@ auch in Worktrees des Companions.
 
 - Es zählt der **Git-Server**: Der Companion gehört zu dem Ordner, dessen Repos überwiegend auf demselben Server liegen (`origin`).
 - Passt **genau ein** aktiver Ordner, ordnet hanko zu. Passen mehrere, etwa zwei Ordner mit GitHub-Repos, entscheidest du:
-  `hanko link` zeigt den passenden Befehl.
+  `hanko link` zeigt den passenden Befehl. Ordner, die noch nicht aktiv sind, zählen dabei nicht mit.
 - hanko nimmt nur Companions aus mates eigener Liste (`~/.mate/config.yaml`). Der Link `.mate/companion` in einem Repo kann aus einem fremden
   Repo stammen und beeinflusst deshalb nur den Vorschlag.
-- Hast du eine eigene Regel für den Companion, bleibt sie, auch wenn sie nur den SSH-Schlüssel setzt.
-- Kommt ein Ordner dazu oder fällt einer weg, prüft hanko seine eigenen Zuordnungen neu. Passt ein Companion dann zu mehreren Ordnern, nutzt er
+- Hast du eine eigene Regel für den Companion, bleibt sie, auch wenn sie nur den SSH-Schlüssel setzt oder in `~/.config/git/config` steht.
+- Kommt ein aktiver Ordner dazu oder fällt einer weg, prüft hanko seine eigenen Zuordnungen neu. Passt ein Companion dann zu mehreren Ordnern, nutzt er
   wieder deine Standard-Identität, und hanko sagt Bescheid. Was du selbst mit `hanko link` zugeordnet hast, bleibt.
 
 Das geschieht beim Start von `hanko app`, bei `hanko` (Überblick, ohne `--json`) und nach dem Einrichten oder Ändern eines Ordners. Einen neuen

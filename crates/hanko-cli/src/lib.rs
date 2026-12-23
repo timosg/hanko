@@ -813,7 +813,12 @@ fn shell(h: &Hanko, out: &Out, action: ShellCmd) -> Result<(), String> {
 }
 
 fn uninstall(h: &Hanko, out: &Out, yes: bool) -> Result<(), String> {
+    // First: it makes sure that the data folder is hanko's, before the lock file goes there.
     let plan = h.uninstall_plan()?;
+    // Held to the end. An open window would go on working on the deleted folder, and with its
+    // lock file gone a second one could open.
+    let _window = hanko_core::instance::lock_window(&h.data_dir)?
+        .ok_or("Das hanko-Fenster ist noch offen. Bitte schließen und noch einmal versuchen.\nEs wurde nichts geändert.")?;
     if !yes {
         if out.json {
             return Err("Mit --json nur zusammen mit --yes".into());

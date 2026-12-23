@@ -397,12 +397,17 @@ impl Hanko {
 
     /// Output of git in `path`, `None` if it fails.
     pub(crate) fn git_in(&self, path: &Path, args: &[&str]) -> Option<String> {
-        let git = paths::resolve_bin("git").ok()?;
-        let dir = paths::expand_tilde_with(&path.to_string_lossy(), &self.home).ok()?;
+        self.git_run(path, args).ok().filter(|o| o.success()).map(|o| o.stdout)
+    }
+
+    /// Runs git in `path`, for callers that need to know why it failed.
+    pub(crate) fn git_run(&self, path: &Path, args: &[&str]) -> Result<proc::Output, String> {
+        let git = paths::resolve_bin("git")?;
+        let dir = paths::expand_tilde_with(&path.to_string_lossy(), &self.home)?;
         let dir = dir.to_string_lossy();
         // `GIT_DIR` (set in hooks) would name another repo than `path`.
         let env = [("HOME", Some(self.home.clone().into_os_string())), ("GIT_DIR", None), ("GIT_WORK_TREE", None)];
-        proc::run_env(&git, &[&["-C", &dir], args].concat(), None, Duration::from_secs(10), &env).ok().filter(|o| o.success()).map(|o| o.stdout)
+        proc::run_env(&git, &[&["-C", &dir], args].concat(), None, Duration::from_secs(10), &env)
     }
 
     /// The git folder of the repo at `path`: `<repo>/.git`, or `<main repo>/.git/worktrees/<name>`

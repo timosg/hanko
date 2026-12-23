@@ -23,7 +23,7 @@ struct State {
     auto: Vec<String>,
     /// Taken out with `Hanko::unlink`. Kept apart from the folders, so removing one forgets nothing.
     opted_out: Vec<String>,
-    /// The folders the entries in `auto` were last checked against.
+    /// The active folders the entries in `auto` were last checked against.
     folders: Vec<String>,
 }
 
@@ -38,7 +38,8 @@ pub struct Companion {
     pub folder: Option<String>,
     /// The folder whose repos mostly use the same server; of several, the only one linking to it.
     pub suggested: Option<String>,
-    /// Only one folder fits by its server. hanko assigns nothing by itself otherwise.
+    /// Only one folder fits by its server; inactive ones count only if no active one fits.
+    /// hanko assigns nothing by itself otherwise.
     pub clear: bool,
     /// Listed in the user's own `~/.mate/config.yaml`.
     pub registered: bool,
@@ -256,6 +257,10 @@ impl Hanko {
         }
         let list = found.into_iter().map(|(real, linked_from)| {
             let mut fits = survey.fits(&real);
+            let active = |n: &String| views.iter().any(|v| v.applied && v.profile.name == *n);
+            if fits.iter().any(active) {
+                fits.retain(active);
+            }
             let clear = fits.len() == 1;
             if !clear {
                 fits.retain(|n| linked_from.contains(n));
@@ -275,22 +280,37 @@ impl Hanko {
     }
 
     /// Name, e-mail or SSH command in the repo come from a rule of the user's own. git itself
-    /// answers, so every kind of condition counts; what the repo sets for itself does not.
+    /// answers, so every config file and kind of condition counts; what the repo sets for itself
+    /// does not. A rule is what gives another file here than outside any repo.
     fn has_own_rule(&self, repo: &Path) -> Result<bool, String> {
-        // `[include]` without a condition is part of the default identity.
-        let mut default: Vec<String> = vec!["~/.gitconfig".into(), "~/.config/git/config".into()];
-        default.extend(self.overview()?.rules.into_iter().filter(|r| !r.managed && r.kind == "include").map(|r| r.file));
-        Ok(["user.email", "user.name", "core.sshCommand"].iter().any(|key| {
-            let out = self.git_in(repo, &["config", "--global", "--includes", "--show-origin", "-z", "--get", key]);
-            let file = out.as_deref().and_then(|o| o.split('\0').next()?.strip_prefix("file:"));
-            file.is_some_and(|f| !default.contains(&paths::contract_tilde_with(f, &self.home)))
-        }))
+        for key in ["user.email", "user.name", "core.sshCommand"] {
+            let here = self.global_origin(repo, key)?;
+            if here.is_some() && here != self.global_origin(Path::new("/"), key)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The file that sets `key` in `dir`, leaving out the repo's own and the system's settings.
+    fn global_origin(&self, dir: &Path, key: &str) -> Result<Option<String>, String> {
+        // Not `--global`: that leaves out `~/.config/git/config` once `~/.gitconfig` exists.
+        let out = self.git_run(dir, &["config", "--includes", "--show-scope", "--show-origin", "-z", "--get-all", key])?;
+        match out.code {
+            Some(0) => {}
+            // Not set.
+            Some(1) => return Ok(None),
+            _ => return Err(format!("git config {key}: {}", out.combined())),
+        }
+        // Scope, file and value in turn; the last one wins.
+        let fields: Vec<&str> = out.stdout.split('\0').collect();
+        Ok(fields.as_chunks::<3>().0.iter().rfind(|[scope, ..]| *scope == "global").map(|[_, file, _]| file.to_string()))
     }
 
     /// Brings the companions in mate's own list to their folders. Assigns what has no folder,
-    /// no rule of the user's own, was not taken out with `unlink` and fits exactly one folder,
-    /// which has to be active. When the folders have changed, checks its earlier assignments
-    /// again, so the order in which folders are set up does not matter. Never touches the
+    /// no rule of the user's own, was not taken out with `unlink` and fits exactly one active
+    /// folder; inactive ones do not count. When the active folders have changed, checks its earlier
+    /// assignments again, so the order in which folders are set up does not matter. Never touches the
     /// user's own links. One failure does not stop the others.
     pub fn sync_companions(&self) -> Result<CompanionSync, String> {
         let mut report = CompanionSync::default();
@@ -300,7 +320,8 @@ impl Hanko {
             return Ok(report);
         }
         let views = self.profiles()?;
-        let mut folders: Vec<String> = views.iter().map(|v| format!("{} {}", v.profile.id, v.profile.directory)).collect();
+        let active: Vec<ProfileView> = views.iter().filter(|v| v.applied).cloned().collect();
+        let mut folders: Vec<String> = active.iter().map(|v| format!("{} {}", v.profile.id, v.profile.directory)).collect();
         folders.sort();
         let auto: Vec<(&String, &ProfileView)> = state.auto.iter().filter_map(|d| Some((d, views.iter().find(|v| v.profile.linked.contains(d))?))).collect();
 
@@ -320,36 +341,41 @@ impl Hanko {
             return Ok(report);
         }
 
-        let survey = self.survey(&views);
-        let active = |name: &str| views.iter().find(|v| v.applied && v.profile.name == name);
+        // Repos in an inactive folder count for the active one around it, as they do for git.
+        let survey = self.survey(&active);
+        let folder = |name: &str| active.iter().find(|v| v.profile.name == name);
         let mut plan: Vec<(&ProfileView, PathBuf)> = vec![];
+        let mut checked = true;
         for (dir, now) in auto.iter().filter(|_| recheck) {
             let Some(real) = self.normalize_dir(Path::new(dir)).filter(|r| r.exists()) else { continue };
             let fits = survey.fits(&real);
             let target = match &fits[..] {
                 [] => continue,
                 [one] if *one == now.profile.name => continue,
-                [one] => match active(one) {
-                    Some(v) => Some(v),
-                    None => continue,
-                },
+                [one] => folder(one),
                 _ => None,
             };
             match (self.unassign(dir), target) {
-                (Err(error), _) => report.failed.push(Failed { path: dir.to_string(), error }),
+                (Err(error), _) => {
+                    checked = false;
+                    report.failed.push(Failed { path: dir.to_string(), error });
+                }
                 (Ok(()), Some(v)) => plan.push((v, real)),
                 (Ok(()), None) => report.released.push(Released { path: dir.to_string(), candidates: fits }),
             }
         }
         for real in open {
             if let [one] = &survey.fits(real)[..]
-                && let Some(v) = active(one)
-                && !self.has_own_rule(real)?
+                && let Some(v) = folder(one)
             {
-                plan.push((v, real.clone()));
+                match self.has_own_rule(real) {
+                    Ok(true) => {}
+                    Ok(false) => plan.push((v, real.clone())),
+                    Err(error) => report.failed.push(Failed { path: self.stored_dir(real), error }),
+                }
             }
         }
-        for v in &views {
+        for v in &active {
             let reals: Vec<PathBuf> = plan.iter().filter(|(p, _)| p.profile.id == v.profile.id).map(|(_, r)| r.clone()).collect();
             let done = |paths: Vec<String>| paths.into_iter().map(|path| Assigned { path, folder: v.profile.name.clone() });
             // Together, so ~/.gitconfig changes (and is backed up) once. If that fails, one by one.
@@ -364,7 +390,10 @@ impl Hanko {
                 }
             }
         }
-        self.locked(|| self.update_state(|s| s.folders = folders))?;
+        // Otherwise the next sync checks again.
+        if checked {
+            self.locked(|| self.update_state(|s| s.folders = folders))?;
+        }
         Ok(report)
     }
 

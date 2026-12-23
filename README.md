@@ -180,7 +180,7 @@ Schreiben ersetzt es sie durch die neuen Namen. Von selbst schreibt hanko dafür
   `git rev-parse --absolute-git-dir` im Startskript. Liegt das Haupt-Repo in keinem Ordner, zählt der aktuelle Pfad.
 - **mate-Companions** aus `~/.mate/config.yaml` ordnet hanko automatisch zu, wenn genau ein aktiver Ordner passt: der, dessen Repos überwiegend
   denselben Git-Server nutzen (`origin`). Das geschieht beim App-Start, bei `hanko` (ohne `--json`) und nach dem Einrichten oder Ändern eines
-  Ordners. Eigene Regeln, mit `hanko unlink` herausgenommene und mehrdeutige Companions bleiben unberührt. Ändern sich die Ordner, prüft hanko nur
+  Ordners. Eigene Regeln, mit `hanko unlink` herausgenommene und mehrdeutige Companions bleiben unberührt. Ändern sich die aktiven Ordner, prüft hanko nur
   seine eigenen Zuordnungen neu; welche das sind, steht in `companions.json`. Jeder weitere Ordner bekommt eine eigene Regel im Block mit
   derselben Identitätsdatei.
 - **Check:** Als Test-Repo dient der Ordner selbst oder sein erstes Unterverzeichnis mit `.git` (Haupt-Repos vor Worktrees). Geprüft werden

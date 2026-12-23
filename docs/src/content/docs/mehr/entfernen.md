@@ -10,6 +10,7 @@ hanko uninstall
 ```
 
 Oder in der App unter *Technische Details* → **hanko vollständig entfernen**. Beide zeigen zuerst genau an, was passiert.
+Ist das Fenster von `hanko app` noch offen, bricht der Befehl ab, ohne etwas zu ändern: erst das Fenster schließen.
 
 ## Was passiert
 

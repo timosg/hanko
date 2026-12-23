@@ -25,15 +25,8 @@ pub struct Instance {
 impl Instance {
     /// `None` if a window is open already; that one has been told to come to the front.
     pub fn claim(data_dir: &Path) -> Result<Option<Self>, String> {
-        fs::create_dir_all(data_dir).map_err(|e| format!("{} anlegen: {e}", data_dir.display()))?;
-        let path = data_dir.join(LOCK);
-        let lock = File::options().create(true).truncate(false).write(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let socket = data_dir.join(SOCKET);
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return notify(&socket).map(|()| None),
-            Err(TryLockError::Error(e)) => return Err(format!("{} sperren: {e}", path.display())),
-        }
+        let Some(lock) = lock_window(data_dir)? else { return notify(&socket).map(|()| None) };
         // Holding the lock, whatever socket is there is a leftover.
         let listener = match fs::remove_file(&socket) {
             Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
@@ -57,6 +50,19 @@ impl Instance {
         loop {
             std::thread::park();
         }
+    }
+}
+
+/// Takes the window's lock, for as long as the returned file lives. `None` if a window is open.
+/// Without a window of its own only for work during which none may open, like uninstalling.
+pub fn lock_window(data_dir: &Path) -> Result<Option<File>, String> {
+    fs::create_dir_all(data_dir).map_err(|e| format!("{} anlegen: {e}", data_dir.display()))?;
+    let path = data_dir.join(LOCK);
+    let lock = File::options().create(true).truncate(false).write(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(format!("{} sperren: {e}", path.display())),
     }
 }
 

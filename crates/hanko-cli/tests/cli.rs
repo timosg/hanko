@@ -326,6 +326,117 @@ fn companions_with_an_own_rule_are_left_alone() {
     assert_eq!(h.status(), "");
 }
 
+/// Only active folders count, so saving one without activating it changes nothing yet;
+/// activating it checks the companions again.
+#[test]
+fn inactive_folders_neither_block_nor_keep_a_companion() {
+    // On the same server: no second candidate until it is active.
+    let h = Home::new(&[]);
+    h.repo("oss/a", "hub");
+    h.repo("priv/a", "hub");
+    h.companions(&[("x", "hub")]);
+    h.add("oss", &[]);
+    h.add("priv", &["--no-activate"]);
+    assert_eq!(h.mail("c/x"), "oss@x");
+    h.companions(&[("x2", "hub")]);
+    h.register(&["x", "x2"]);
+    h.status();
+    assert_eq!(h.mail("c/x2"), "oss@x");
+    h.hanko(&["activate", "priv"]).unwrap();
+    assert_eq!((h.mail("c/x"), h.mail("c/x2")), ("global@x".into(), "global@x".into()));
+
+    // Nested, holding the repos that made the outer folder fit.
+    let h = Home::new(&[]);
+    for (p, server) in [("work/kunde/a", "kunde.de"), ("work/kunde/b", "kunde.de"), ("work/own", "own.de")] {
+        h.repo(p, server);
+    }
+    h.companions(&[("x", "kunde.de")]);
+    h.add("work", &[]);
+    assert_eq!(h.mail("c/x"), "work@x");
+    h.hanko(&["add", "~/work/kunde", "--email", "kunde@x", "--no-activate"]).unwrap();
+    assert_eq!(h.mail("c/x"), "work@x");
+    h.hanko(&["activate", "kunde"]).unwrap();
+    assert_eq!(h.mail("c/x"), "kunde@x");
+}
+
+/// An assignment that could not be taken back is tried again, although no folder changed since.
+#[test]
+fn a_failed_recheck_is_repeated() {
+    let h = Home::new(&[]);
+    h.repo("oss/a", "hub");
+    h.repo("priv/a", "hub");
+    h.companions(&[("x", "hub")]);
+    h.add("oss", &[]);
+    // Not hanko's file any more: the folder cannot be saved.
+    let file = h.s(".gitconfig-oss");
+    let managed = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, "[user]\n\temail = oss@x\n").unwrap();
+    h.add("priv", &[]);
+    assert_eq!(h.mail("c/x"), "oss@x");
+    assert!(h.status().contains("~/c/x/ nicht zugeordnet"));
+    std::fs::write(&file, managed).unwrap();
+    assert!(h.status().contains("passt jetzt zu mehreren Ordnern"));
+    assert_eq!(h.mail("c/x"), "global@x");
+}
+
+/// git reads `~/.config/git/config` too: rules there are the user's own, plain includes are not.
+#[test]
+fn own_rules_in_the_xdg_config_count() {
+    let h = Home::new(&[]);
+    h.repo("work/a", "firma.de");
+    h.companions(&[("mail", "firma.de"), ("local", "firma.de"), ("free", "firma.de")]);
+    std::fs::write(h.s(".gitconfig"), "[user]\n\tname = G\n").unwrap();
+    std::fs::create_dir_all(h.s(".config/git")).unwrap();
+    std::fs::write(h.s(".config/git/own"), "[user]\n\temail = own@x\n").unwrap();
+    std::fs::write(h.s(".config/git/shared"), "[user]\n\temail = shared@x\n").unwrap();
+    let rules = ["mail", "local"].map(|c| format!("[includeIf \"gitdir:~/c/{c}/\"]\n\tpath = own\n")).concat();
+    std::fs::write(h.s(".config/git/config"), format!("[include]\n\tpath = shared\n{rules}")).unwrap();
+    // What the repo sets for itself must not hide the rule.
+    h.run("/usr/bin/git", &["-C", &h.s("c/local"), "config", "user.email", "local@x"]);
+    h.add("work", &[]);
+    assert_eq!((h.mail("c/mail"), h.mail("c/free")), ("own@x".into(), "work@x".into()));
+    let list = h.list();
+    let folder = |name: &str| &list.iter().find(|c| c["path"] == format!("~/c/{name}/")).unwrap()["folder"];
+    assert_eq!((folder("mail"), folder("local")), (&serde_json::Value::Null, &serde_json::Value::Null));
+}
+
+/// git cannot read one companion's config: that one is reported, the others still move.
+#[test]
+fn one_broken_companion_stops_no_other() {
+    let h = Home::new(&[]);
+    for (p, server) in [("work/kunde/a", "kunde.de"), ("work/kunde/b", "kunde.de"), ("work/own", "own.de")] {
+        h.repo(p, server);
+    }
+    h.companions(&[("moves", "kunde.de")]);
+    h.add("work", &[]);
+    assert_eq!(h.mail("c/moves"), "work@x");
+    h.companions(&[("broken", "kunde.de")]);
+    h.register(&["broken", "moves"]);
+    let config = h.s("c/broken/.git/config");
+    std::fs::write(&config, std::fs::read_to_string(&config).unwrap() + "[[[\n").unwrap();
+    let out = h.run(env!("CARGO_BIN_EXE_hanko"), &["add", "~/work/kunde", "--email", "kunde@x"]);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success() && err.contains("~/c/broken/ nicht zugeordnet"), "{err}");
+    assert_eq!(h.mail("c/moves"), "kunde@x");
+}
+
+/// An open window keeps its lock file, so removing that would allow a second window.
+#[test]
+fn uninstall_waits_for_the_window_to_close() {
+    let h = Home::new(&[]);
+    h.add("code", &[]);
+    let data = h.path().join("Library/Application Support/io.github.timosg.hanko");
+    let window = std::fs::File::create(data.join("app.lock")).unwrap();
+    window.lock().unwrap();
+    let before = std::fs::read_to_string(h.s(".gitconfig")).unwrap();
+    assert!(h.hanko(&["uninstall", "--yes"]).unwrap_err().contains("Fenster"));
+    assert!(data.join("profiles.json").exists());
+    assert_eq!(std::fs::read_to_string(h.s(".gitconfig")).unwrap(), before);
+    drop(window);
+    h.hanko(&["uninstall", "--yes"]).unwrap();
+    assert!(!data.exists());
+}
+
 /// `unlink` sticks, also when the folder goes and comes back. A companion's path never stands
 /// for the whole folder.
 #[test]
