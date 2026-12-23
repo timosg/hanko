@@ -2,6 +2,7 @@
 //! `hanko` CLI uses. Every command runs its work off the main thread.
 
 use hanko_core::forge::{self, Forge};
+use hanko_core::instance::Instance;
 use hanko_core::{checks, cliscope, native, paths, profiles::Profile, ssh, uninstall, AdoptResult, ApplyResult, DeleteResult, FolderLogin, Hanko, ProfileView, SaveResult};
 use tauri::Manager;
 
@@ -192,14 +193,12 @@ fn to_front(app: &tauri::AppHandle) {
 /// Opens the window and returns when it is closed. If one is open already, that one comes
 /// to the front instead and this process ends.
 pub fn run() -> Result<(), String> {
+    // First, so a second start ends before it does anything else.
+    let Some(instance) = Instance::claim(&paths::data_dir()?)? else { return Ok(()) };
     tauri::Builder::default()
-        // First, so a second start ends before it does anything else.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            to_front(app);
-        }))
         // Rust side only: the webview gets no `dialog:*` permission, just `pick_folder`.
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             let hanko = Hanko::open()?;
             set_dock_icon();
             // Keep the wrappers' view of the folders, the real binaries and `bin/hanko` current.
@@ -209,6 +208,8 @@ pub fn run() -> Result<(), String> {
             app.manage(hanko);
             // Started from a terminal, macOS leaves the terminal in front otherwise.
             to_front(app.handle());
+            let handle = app.handle().clone();
+            std::thread::spawn(move || instance.on_start(|| to_front(&handle)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

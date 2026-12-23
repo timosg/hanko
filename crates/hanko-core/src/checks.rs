@@ -75,7 +75,8 @@ fn check_email(p: &Profile, repo: Option<&Path>) -> Check {
                     id: "email",
                     label,
                     level: Level::Fail,
-                    message: format!("Git liefert {email}, erwartet {}. Git-Config angewendet?", p.git_user_email),
+                    // The repo may set it itself, so it can hold anything, terminal escapes included.
+                    message: format!("Git liefert {}, erwartet {}. Git-Config angewendet?", proc::strip_ansi(email).replace('\n', " "), p.git_user_email),
                 }
             }
         }

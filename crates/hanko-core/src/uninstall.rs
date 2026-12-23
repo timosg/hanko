@@ -8,7 +8,7 @@
 
 use crate::cliscope::{self, CliScope};
 use crate::gitconfig::GitConfigPaths;
-use crate::paths;
+use crate::{instance, paths};
 use crate::profiles::{self, Profile};
 use serde::Serialize;
 use std::path::Path;
@@ -96,7 +96,7 @@ fn ssh_keys(g: &GitConfigPaths, profiles: &[Profile]) -> Vec<String> {
 
 /// Everything hanko itself creates in its data folder (plus write_atomic's
 /// temp files and Finder's `.DS_Store`).
-const OWN_ENTRIES: &[&str] = &["profiles.json", "folders.tsv", ".lock", "known_hosts", "bin", "cli", ".DS_Store"];
+const OWN_ENTRIES: &[&str] = &["profiles.json", "folders.tsv", ".lock", instance::LOCK, instance::SOCKET, "known_hosts", "bin", "cli", ".DS_Store"];
 
 fn is_own_entry(name: &str) -> bool {
     OWN_ENTRIES.contains(&name)
@@ -315,7 +315,7 @@ mod tests {
         // hanko's own entries and temp files are fine; a missing folder too.
         let own = home.join("Library/Application Support/io.github.timosg.hanko");
         fs::create_dir_all(own.join("cli")).unwrap();
-        for f in ["profiles.json", "folders.tsv", ".lock", ".profiles.json.tmp-42"] {
+        for f in ["profiles.json", "folders.tsv", ".lock", "app.lock", "app.sock", ".profiles.json.tmp-42"] {
             fs::write(own.join(f), "").unwrap();
         }
         assert!(check_data_dir(&own, &home).is_ok());

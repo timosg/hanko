@@ -112,6 +112,26 @@ fn which_names_the_source() {
     assert_eq!((h.email(KUNDE).as_str(), at(KUNDE)["source"].as_str()), ("local@x", Some("repo")));
 }
 
+/// An unpacked archive brings its own `.git/config`. What it sets must not reach the terminal
+/// as escape sequences (OSC 52 writes the clipboard) or as extra lines.
+#[test]
+fn repo_values_cannot_control_the_terminal() {
+    let h = Home::new(&[]);
+    let repo = h.path().join(OTHER);
+    let evil = "[user]\n\tname = \"a\u{1b}]0;x\u{7}\\nb\"\n\temail = \"x\u{1b}]52;c;eA==\u{7}@y\"\n[core]\n\tsshCommand = ssh -i ~/k\u{1b}[2J\n";
+    std::fs::write(repo.join(".git/config"), evil).unwrap();
+    let repo = repo.to_string_lossy().into_owned();
+    let which = h.run(env!("CARGO_BIN_EXE_hanko"), &["which", &repo]);
+    h.hanko(&["add", &repo, "--email", "a@x"]).unwrap();
+    let check = h.run(env!("CARGO_BIN_EXE_hanko"), &["check", "other"]);
+    let (which, check) = (String::from_utf8(which.stdout).unwrap(), String::from_utf8(check.stdout).unwrap());
+    assert!(which.starts_with("a]0;x b <x]52;c;eA==@y>\n") && which.contains("SSH: ~/k\n"), "{which:?}");
+    assert!(check.contains("Git liefert x]52;c;eA==@y,"), "{check:?}");
+    for out in [which, check] {
+        assert!(!out.chars().any(|c| c.is_control() && c != '\n'), "{out:?}");
+    }
+}
+
 /// gh cannot answer (here: broken config, same path as "not installed"): the folder's own token
 /// must still leave the keychain, because nothing remembers it afterwards.
 #[test]

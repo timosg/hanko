@@ -8,6 +8,7 @@ pub mod fsutil;
 pub mod gh;
 pub mod gitconfig;
 pub mod glab;
+pub mod instance;
 pub mod keychain;
 pub mod native;
 pub mod paths;

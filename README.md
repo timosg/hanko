@@ -136,6 +136,7 @@ Ein Cargo-Workspace mit drei Crates: `crates/hanko-core` (alles, was hanko tut, 
 | `src/ProfileDetail.tsx` | Ein Ordner im Sheet: Status mit Aktionen (Aktivieren, Schlüssel erzeugen, Anmelden, Prüfen), Einstellungen, Details |
 | `src/pages/` | Ordner (Hauptbildschirm) und Technische Details (`~/.gitconfig`-Regeln) |
 | `src/components/wrapper-setup.tsx` | glab/gh-Wrapper einrichten und entfernen |
+| `crates/hanko-core/src/instance.rs` | Nur ein Fenster pro Datenordner: Sperre `app.lock`, ein zweiter Start holt es über `app.sock` nach vorn |
 | `crates/hanko-core/src/uninstall.rs` | „hanko vollständig entfernen“: Vorschau und Rückbau |
 | `crates/hanko-core/src/cliscope.rs` | glab/gh pro Ordner: Config-Ordner, `folders.tsv`, Wrapper-Skripte, Links in `~/.local/bin` |
 | `src/components/token-form.tsx` | Token-Eingabe: der Wert bleibt nur im Eingabefeld und wird beim Absenden sofort geleert |
@@ -248,7 +249,7 @@ selbst eingerichtete Ordner bekommen ihre Regel zurück, der hanko-Block in `~/.
 verschwinden (ein Schreibvorgang mit Sicherung; schlägt er fehl, passiert nichts weiter), die glab/gh-Anmeldungen der Ordner
 werden abgemeldet, Links in `~/.local/bin`, Startskripte und Blöcke in Shell-Dateien entfernt, zuletzt `~/Library/Application Support/io.github.timosg.hanko/`
 gelöscht. Gelöscht wird dieser Ordner nur, wenn er nachweislich hanko gehört:
- kein Symlink, nicht `$HOME` oder darüber und nur hankos eigene Einträge (`profiles.json`, `folders.tsv`, `known_hosts`, `.lock`, `bin/`, `cli/`).
+ kein Symlink, nicht `$HOME` oder darüber und nur hankos eigene Einträge (`profiles.json`, `folders.tsv`, `known_hosts`, `.lock`, `app.lock`, `app.sock`, `bin/`, `cli/`).
  Sonst bricht der Rückbau ab, bevor sich etwas ändert, z. B. bei einem falsch gesetzten `HANKO_DATA_DIR`. **Bleiben:** SSH-Schlüssel (evtl. schon bei GitLab/GitHub eingetragen) und alle Sicherungen. Danach die App in den Papierkorb.
 
 ## Sicherheit

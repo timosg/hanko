@@ -435,7 +435,8 @@ fn which(h: &Hanko, out: &Out, path: Option<PathBuf>) -> Result<(), String> {
     let mut result = serde_json::to_value(h.identity_at(&path)?).map_err(|e| e.to_string())?;
     result["inactive"] = json!(inactive.map(|v| v.profile.name.clone()));
     out.json_or(&result, || {
-        let s = |k: &str| result[k].as_str().unwrap_or("").to_string();
+        // Inside a repo the values can come from its own `.git/config`, i.e. from a stranger.
+        let s = |k: &str| one_line(result[k].as_str().unwrap_or(""));
         println!("{} <{}>", s("name"), s("email"));
         match s("source").as_str() {
             "folder" => println!("{}", out.paint("2", &format!("aus hanko-Ordner „{}“", s("folder")))),
@@ -446,8 +447,8 @@ fn which(h: &Hanko, out: &Out, path: Option<PathBuf>) -> Result<(), String> {
         if let Some(v) = inactive {
             println!("{}", out.paint("33", &format!("„{}“ ist noch nicht aktiv. `hanko activate {}`", v.profile.name, v.profile.name)));
         }
-        if let Some(k) = result["sshKey"].as_str() {
-            println!("{}", out.paint("2", &format!("SSH: {k}")));
+        if result["sshKey"].is_string() {
+            println!("{}", out.paint("2", &format!("SSH: {}", s("sshKey"))));
         }
     })
 }
@@ -462,7 +463,7 @@ fn rules(h: &Hanko, out: &Out) -> Result<(), String> {
             let cond = if r.condition.is_empty() { "[include]".to_string() } else { r.condition.clone() };
             println!("  {tag}  {cond} → {}", r.file);
             if !who.is_empty() {
-                println!("        {}", out.paint("2", &who));
+                println!("        {}", out.paint("2", &one_line(&who)));
             }
             for n in &r.notes {
                 println!("        {}", out.paint("2", n));
@@ -618,7 +619,7 @@ fn check(h: &Hanko, out: &Out, folder: &str) -> Result<(), String> {
     out.json_or(&r, || {
         println!("{}  {}", out.dot(r.overall), out.paint("1", &format!("„{}“ prüfen", p.name)));
         if let Some(repo) = &r.test_repo {
-            println!("   {}", out.paint("2", &format!("Test-Repo: {repo}")));
+            println!("   {}", out.paint("2", &format!("Test-Repo: {}", one_line(repo))));
         }
         for c in &r.checks {
             println!("   {} {}: {}", out.dot(c.level), c.label, out.paint("2", &c.message));
@@ -841,6 +842,12 @@ fn backups<'a>(out: &Out, list: impl IntoIterator<Item = &'a Option<String>>) {
     for b in list.into_iter().flatten() {
         println!("  {}", out.paint("2", &format!("Sicherung: {b}")));
     }
+}
+
+/// A value hanko did not write itself, for one line of terminal output: no escape
+/// sequences, and no line break that could pass for a line of hanko's own.
+fn one_line(s: &str) -> String {
+    hanko_core::proc::strip_ansi(s).replace('\n', " ")
 }
 
 fn warn(out: &Out, w: Option<&str>) {
