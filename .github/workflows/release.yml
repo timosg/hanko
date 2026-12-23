@@ -16,7 +16,7 @@ jobs:
 
   # Runs third-party code (npm and cargo dependencies, build scripts), so it gets no write access.
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
