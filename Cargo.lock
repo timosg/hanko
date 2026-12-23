@@ -1231,7 +1231,7 @@ dependencies = [
 
 [[package]]
 name = "hanko"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hanko-cli",
  "hanko-core",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "hanko-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "hanko-core",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "hanko-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jiff",
  "serde",
