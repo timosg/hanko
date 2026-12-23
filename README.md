@@ -18,7 +18,7 @@ A *hanko* is the Japanese name seal people use where others would sign. This one
 
 ## Install
 
-With Homebrew, once the first [release](https://github.com/timosg/hanko/releases) is out:
+With Homebrew:
 
 ```sh
 brew install timosg/tap/hanko
