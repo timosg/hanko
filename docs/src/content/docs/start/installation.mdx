@@ -51,7 +51,9 @@ hanko shell install
 
 <Aside type="note" title="Nicht signiert">
 hanko ist nicht mit einer Developer-ID signiert. Bei Homebrew und beim eigenen Build stört das nicht. Lädst du das Archiv dagegen mit
-dem Browser herunter, blockiert macOS den Start. `xattr -d com.apple.quarantine hanko` gibt die Datei frei.
+dem Browser herunter, blockiert macOS den Start. Prüfe zuerst mit
+`gh attestation verify hanko-*.tar.gz --repo timosg/hanko`, dass es aus dem Release-Workflow von hanko stammt. Danach gibt
+`xattr -d com.apple.quarantine hanko` die Datei frei.
 </Aside>
 
 ## Prüfen

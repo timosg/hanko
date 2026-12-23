@@ -2,7 +2,7 @@ name: Release
 
 # `git tag v0.2.0 && git push origin v0.2.0` builds hanko for both Mac architectures and
 # creates a release with the archives and the Homebrew formula. With the secret
-# `TAP_DEPLOY_KEY` (SSH deploy key with write access) the formula also goes to timosg/homebrew-tap.
+# `TAP_DEPLOY_KEY` (SSH deploy key with write access, in the environment `homebrew-tap`) the formula also goes to timosg/homebrew-tap.
 on:
   push:
     tags: ["v*"]
@@ -11,6 +11,9 @@ permissions:
   contents: read
 
 jobs:
+  audit:
+    uses: ./.github/workflows/audit.yml
+
   # Runs third-party code (npm and cargo dependencies, build scripts), so it gets no write access.
   build:
     runs-on: macos-latest
@@ -49,18 +52,26 @@ jobs:
           path: target/dist/
           if-no-files-found: error
 
-  # The only job that may write to the repo; it runs nothing but gh.
+  # The only job that may write to the repo and sign; it runs no code from the build.
   release:
-    needs: build
+    needs: [audit, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: dist
           path: dist
+      # Signed proof that the archives come from this workflow and commit:
+      # `gh attestation verify <archive> --repo timosg/hanko`. Private repos cannot have it.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-path: dist/*.tar.gz
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -71,6 +82,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}
+    # Holds TAP_DEPLOY_KEY. Its required reviewer has to approve before the key is handed out.
+    environment: homebrew-tap
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:

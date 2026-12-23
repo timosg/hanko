@@ -15,7 +15,7 @@ cargo run -p hanko-cli -- status  # CLI aus dem Quellcode
 cargo test --workspace            # Rust-Tests, inkl. echtem git gegen temporäres HOME
 ```
 
-Bei jedem Pull Request laufen in der CI Tests, clippy und Build, dazu `cargo audit` und `bun audit` (auch wöchentlich).
+Bei jedem Pull Request laufen in der CI Tests, clippy und Build, dazu `cargo audit` und `bun audit` (auch wöchentlich und vor jedem Release).
 
 ## Aufbau
 

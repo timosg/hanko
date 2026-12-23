@@ -72,7 +72,9 @@ mkdir -p ~/.local/bin && install -m 755 target/release/hanko ~/.local/bin/hanko
 Danach bringt `hanko shell install` (oder „Einrichten“ im Fenster) die Anmeldung pro Ordner für `gh` und `glab` ins Terminal.
 
 hanko ist nicht mit einer Developer-ID signiert. Bei Homebrew und beim eigenen Build stört das nicht. Lädst du das Archiv
-dagegen mit dem Browser herunter, blockiert macOS den Start; `xattr -d com.apple.quarantine hanko` gibt die Datei frei.
+dagegen mit dem Browser herunter, blockiert macOS den Start; prüfe zuerst mit
+`gh attestation verify hanko-*.tar.gz --repo timosg/hanko`, dass es aus dem Release-Workflow dieses Repos stammt. Danach
+gibt `xattr -d com.apple.quarantine hanko` die Datei frei.
 
 ## Veröffentlichen
 
@@ -81,8 +83,10 @@ Einmalig:
 1. Das Repo `timosg/hanko` öffentlich machen: Homebrew lädt die Archive ohne Anmeldung.
 2. Ein öffentliches Repo `timosg/homebrew-tap` anlegen, mit mindestens einem Commit (z. B. einer README).
 3. Optional, damit die Formula von selbst dorthin kommt: Schlüsselpaar mit `ssh-keygen -t ed25519 -N "" -f tap_key` erzeugen,
-   `tap_key.pub` im Tap-Repo als *Deploy key* mit Schreibrecht eintragen, den Inhalt von `tap_key` in `timosg/hanko` als
-   Actions-Secret `TAP_DEPLOY_KEY`. Ohne Secret `hanko.rb` aus dem Release von Hand nach `Formula/` im Tap kopieren.
+   `tap_key.pub` im Tap-Repo als *Deploy key* mit Schreibrecht eintragen, in `timosg/hanko` unter
+   *Settings → Environments* das Environment `homebrew-tap` anlegen, dich als *Required reviewer* eintragen, nur Tags `v*`
+   zulassen und dort den Inhalt von `tap_key` als Secret `TAP_DEPLOY_KEY` speichern (nicht als Repo-Secret: das bekäme
+   jeder Workflow ohne Freigabe). Ohne Secret `hanko.rb` aus dem Release von Hand nach `Formula/` im Tap kopieren.
 
 Pro Version: `version` in `Cargo.toml`, `package.json` und `src-tauri/tauri.conf.json` erhöhen, committen, dann
 
@@ -90,7 +94,8 @@ Pro Version: `version` in `Cargo.toml`, `package.json` und `src-tauri/tauri.conf
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-`.github/workflows/release.yml` testet, baut für Apple Silicon und Intel und legt das Release mit Archiven und Formula an.
+`.github/workflows/release.yml` testet, prüft die Abhängigkeiten auf bekannte Lücken, baut für Apple Silicon und Intel und legt
+das Release mit Archiven, Herkunftsnachweis und Formula an. Meldet das Audit eine Lücke, entsteht kein Release.
 
 ## Entwicklung
 
