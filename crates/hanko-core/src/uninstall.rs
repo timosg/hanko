@@ -6,11 +6,12 @@
 //! Stays on purpose: SSH keys (may be registered at a server, not
 //! recoverable) and the backups (the way back if anything was wrong).
 
-use crate::cliscope::CliScope;
+use crate::cliscope::{self, CliScope};
 use crate::gitconfig::GitConfigPaths;
 use crate::paths;
-use crate::profiles::Profile;
+use crate::profiles::{self, Profile};
 use serde::Serialize;
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,10 +106,55 @@ fn is_own_entry(name: &str) -> bool {
             .is_some_and(|(file, _)| OWN_ENTRIES.contains(&file))
 }
 
+/// Entries of `dir` (as paths below the data folder) that `own` does not recognise.
+/// A missing folder has none; one that cannot be read is an error, never "nothing foreign".
+fn foreign_in(base: &Path, dir: &Path, own: impl Fn(&Path, &str) -> bool) -> std::io::Result<Vec<String>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e),
+    };
+    let mut out = vec![];
+    for entry in entries {
+        let path = entry?.path();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if name != ".DS_Store" && !own(&path, &name) {
+            out.push(path.strip_prefix(base).unwrap_or(&path).to_string_lossy().into_owned());
+        }
+    }
+    Ok(out)
+}
+
+/// Everything in the data folder that hanko did not put there. `bin` and `cli` are common
+/// names, so their contents count too: `bin/` holds only wrappers and the link to hanko,
+/// `cli/` only `<profile id>/<gh|glab>/` (what is in those belongs to gh and glab).
+fn foreign_entries(base: &Path) -> std::io::Result<Vec<String>> {
+    let mut out = foreign_in(base, base, |_, n| is_own_entry(n))?;
+    if !out.is_empty() {
+        return Ok(out);
+    }
+    out.extend(foreign_in(base, &base.join("bin"), |p, _| cliscope::is_own_bin_entry(p))?);
+    let cli = base.join("cli");
+    let unknown = foreign_in(base, &cli, |p, n| profiles::is_valid_id(n) && p.is_dir())?;
+    if !unknown.is_empty() {
+        out.extend(unknown);
+        return Ok(out);
+    }
+    if cli.is_dir() {
+        for entry in std::fs::read_dir(&cli)? {
+            let dir = entry?.path();
+            if dir.is_dir() {
+                out.extend(foreign_in(base, &dir, |p, n| matches!(n, "gh" | "glab") && p.is_dir())?);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The data folder is deleted recursively, and its location can come from
 /// `HANKO_DATA_DIR`. So it must be provably hanko's before anything happens:
 /// a real folder (no symlink), not `/`, the home folder or above it, and
-/// holding nothing but hanko's own entries. A missing folder is fine.
+/// holding nothing but hanko's own entries, also inside `bin` and `cli`. A missing folder is fine.
 pub fn check_data_dir(dir: &std::path::Path, home: &std::path::Path) -> Result<(), String> {
     let shown = paths::contract_tilde_with(&dir.to_string_lossy(), home);
     let refuse = |why: &str| Err(format!("{shown} wird nicht gelöscht: {why}\nhanko hat nichts geändert. Ist HANKO_DATA_DIR richtig gesetzt?"));
@@ -125,14 +171,8 @@ pub fn check_data_dir(dir: &std::path::Path, home: &std::path::Path) -> Result<(
     if real.parent().is_none() || real_home.starts_with(&real) {
         return refuse("das ist der Home-Ordner oder ein Ordner darüber");
     }
-    let entries = std::fs::read_dir(&real).map_err(|e| format!("{shown} lesen: {e}"))?;
-    let foreign: Vec<String> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| !is_own_entry(n))
-        .collect();
-    if !foreign.is_empty() {
-        let mut list = foreign;
+    let mut list = foreign_entries(&real).map_err(|e| format!("{shown} lesen: {e}"))?;
+    if !list.is_empty() {
         list.sort();
         list.truncate(5);
         return refuse(&format!("dort liegen Dateien, die nicht von hanko sind ({})", list.join(", ")));
@@ -282,6 +322,26 @@ mod tests {
         assert!(check_data_dir(&home.join("missing"), &home).is_ok());
         fs::write(own.join(".other.tmp-1"), "").unwrap();
         assert!(check_data_dir(&own, &home).is_err());
+    }
+
+    /// `bin` and `cli` are common names: someone else's folder with just those (e.g.
+    /// `HANKO_DATA_DIR=~/work`) must survive with everything in it.
+    #[test]
+    fn refuses_foreign_files_inside_bin_and_cli() {
+        for file in ["bin/deploy.sh", "bin/gh", "cli/src/main.rs", "cli/notes.txt", "cli/none/gh.txt"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let home = tmp.path().join("home");
+            let base = home.join("work");
+            let path = base.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "mine").unwrap();
+            let g = GitConfigPaths { home: home.clone() };
+            let scope = CliScope { base: base.clone(), home: home.clone() };
+            let r = run(&g, &scope, &[]);
+            assert!(path.exists(), "{file} was deleted");
+            assert!(r.unwrap_err().contains("nicht von hanko sind"), "{file}");
+            assert!(plan(&g, &scope, &[]).is_err());
+        }
     }
 
     /// Everything hanko wrote in a throwaway HOME goes; the adopted rule,

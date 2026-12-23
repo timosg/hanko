@@ -360,14 +360,7 @@ impl CliScope {
         let bin = self.bin_dir();
         let Ok(entries) = fs::read_dir(&bin) else { return Ok(()) };
         for path in entries.filter_map(Result::ok).map(|e| e.path()) {
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let own = match name.as_str() {
-                "gh" | "glab" => is_own_wrapper(&path),
-                "hanko" => fs::read_link(&path).is_ok_and(|t| t.file_name().is_some_and(|n| n == "hanko" || n == "hanko-app")),
-                // Left over from an interrupted `write_atomic`.
-                n => (n.starts_with(".gh.tmp-") || n.starts_with(".glab.tmp-")) && is_own_wrapper(&path),
-            };
-            if own {
+            if is_own_bin_entry(&path) {
                 fs::remove_file(&path).map_err(|e| format!("{} löschen: {e}", path.display()))?;
             }
         }
@@ -537,6 +530,16 @@ const WRAPPER_HEADER: &str = "#!/bin/sh\n# hanko: startet ";
 
 fn is_own_wrapper(path: &Path) -> bool {
     fs::read_to_string(path).is_ok_and(|s| s.starts_with(WRAPPER_HEADER))
+}
+
+/// hanko put this into `bin/`: a wrapper, the link to its own binary, or a temp file of them.
+pub(crate) fn is_own_bin_entry(path: &Path) -> bool {
+    match path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().as_str() {
+        "gh" | "glab" => is_own_wrapper(path),
+        "hanko" => fs::read_link(path).is_ok_and(|t| t.file_name().is_some_and(|n| n == "hanko" || n == "hanko-app")),
+        // Left over from an interrupted `write_atomic`.
+        n => (n.starts_with(".gh.tmp-") || n.starts_with(".glab.tmp-")) && is_own_wrapper(path),
+    }
 }
 
 fn ensure_private_dir(dir: &Path) -> Result<(), String> {
