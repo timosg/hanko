@@ -1,15 +1,15 @@
 ---
-/** Interactive: pick a folder, see which identity git uses there. Mirrors what `hanko which` prints. */
+/** Interactive: pick a folder, see which identity git uses there. Shows what `hanko which` reports. */
 const folders = [
   {
-    id: "firma",
-    path: "~/code/firma/shop",
+    id: "work",
+    path: "~/code/work/shop",
     name: "Mara Lind",
-    email: "mara@firma.example",
-    key: "~/.ssh/id_ed25519_firma",
-    login: "glab · git.firma.example",
-    source: "aus hanko-Ordner „firma“",
-    stamp: "firma",
+    email: "mara@work.example",
+    key: "~/.ssh/id_ed25519_work",
+    login: "glab · gitlab.work.example",
+    source: "from the hanko folder “work”",
+    stamp: "work",
   },
   {
     id: "oss",
@@ -18,7 +18,7 @@ const folders = [
     email: "mara@users.noreply.github.com",
     key: "~/.ssh/id_ed25519_oss",
     login: "gh · github.com",
-    source: "aus hanko-Ordner „oss“",
+    source: "from the hanko folder “oss”",
     stamp: "oss",
   },
   {
@@ -26,15 +26,15 @@ const folders = [
     path: "~/Downloads/tmp-repo",
     name: "Mara Lind",
     email: "mara@example.org",
-    key: "Standard von ssh",
-    login: "keine Anmeldung",
-    source: "Standard-Identität (kein hanko-Ordner)",
+    key: "ssh default",
+    login: "not signed in",
+    source: "default identity (not a hanko folder)",
     stamp: "—",
   },
 ];
 ---
 <div class="demo" data-folder-demo>
-  <div class="demo-tabs" role="tablist" aria-label="Ordner">
+  <div class="demo-tabs" role="tablist" aria-label="Folder">
     {folders.map((f, i) => (
       <button role="tab" type="button" aria-selected={i === 0 ? "true" : "false"} data-id={f.id}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
@@ -47,7 +47,7 @@ const folders = [
     <div class="demo-card" role="tabpanel" data-panel={f.id} hidden={i !== 0}>
       <div class="demo-prompt"><span class="dim">{f.path} $</span> git commit -m "Fix"</div>
       <dl>
-        <div><dt>Autor</dt><dd>{f.name} &lt;<b>{f.email}</b>&gt;</dd></div>
+        <div><dt>Author</dt><dd>{f.name} &lt;<b>{f.email}</b>&gt;</dd></div>
         <div><dt>SSH</dt><dd>{f.key}</dd></div>
         <div><dt>glab/gh</dt><dd>{f.login}</dd></div>
       </dl>

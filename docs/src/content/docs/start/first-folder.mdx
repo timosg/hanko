@@ -1,0 +1,63 @@
+---
+title: Your first folder
+description: Set up a folder with its own identity, SSH key and sign-in.
+sidebar:
+  order: 3
+---
+
+import { Steps, Tabs, TabItem, Aside } from "@astrojs/starlight/components";
+
+<Tabs syncKey="surface">
+  <TabItem label="Terminal">
+    <Steps>
+    1. **Set your default identity.** It applies everywhere outside your hanko folders:
+
+       ```sh
+       hanko global set --name "Mara Lind" --email mara@example.org
+       ```
+
+    2. **Set up a folder** with its own email, a new SSH key and a GitLab sign-in:
+
+       ```sh
+       hanko add ~/code/work --email mara@work.example --new-key --gitlab gitlab.work.example
+       ```
+
+       hanko activates the folder right away, backs up `~/.gitconfig` and prints the new public key.
+
+    3. **Add the public key to your Git server.** Copy it, then paste it into the *SSH Keys* settings on GitLab or GitHub:
+
+       ```sh
+       hanko key work --copy
+       ```
+
+    4. **Sign in to glab or gh.** The token you enter stays hidden. To read it from a password manager, use `--token-stdin`:
+
+       ```sh
+       hanko login work --open   # opens the page for creating a token first
+       ```
+
+    5. **Check that everything works:**
+
+       ```sh
+       cd ~/code/work/some-repo
+       hanko which        # name, email and SSH key that apply here
+       hanko check work   # tests email, SSH and sign-in
+       ```
+    </Steps>
+  </TabItem>
+  <TabItem label="App">
+    <Steps>
+    1. Open the app with `hanko app` and click **Neuer Ordner** (New folder).
+    2. **Folder:** Choose the folder. The identity applies to every Git repo inside it.
+    3. **Identity:** Enter the name and email for commits in this folder.
+    4. **SSH key:** Use an existing key or have a new one created. You can copy the public key right there.
+    5. **glab/gh token:** Enter one if you want to sign in to GitLab or GitHub. This step is optional.
+    6. One click does the rest: save the folder, create the key, activate, sign in. You see whether each step worked.
+    </Steps>
+  </TabItem>
+</Tabs>
+
+<Aside type="tip" title="Use the sign-in in your terminal">
+To have `glab` and `gh` signed in only inside this folder, run `hanko shell install` once or click **Einrichten** (Set up) in the app.
+Read more about [glab and gh per folder](../../concepts/glab-gh/).
+</Aside>

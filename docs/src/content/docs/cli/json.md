@@ -1,11 +1,11 @@
 ---
-title: Skripte und JSON
-description: hanko aus Skripten und anderen Programmen nutzen.
+title: Scripts and JSON
+description: Use hanko from scripts and other programs.
 sidebar:
   order: 2
 ---
 
-Mit `--json` gibt jeder Befehl JSON aus, zum Beispiel für Shell-Prompts, Skripte oder Editor-Erweiterungen.
+With `--json`, every command prints JSON, for example for shell prompts, scripts or editor extensions.
 
 ```sh
 hanko which --json
@@ -13,8 +13,8 @@ hanko which --json
 
 ```json
 {
-  "email": "mara@firma.example",
-  "folder": "firma",
+  "email": "mara@work.example",
+  "folder": "work",
   "inactive": null,
   "name": "Mara Lind",
   "source": "folder",
@@ -27,26 +27,27 @@ hanko list --json | jq -r '.[] | "\(.name)\t\(.directory)\t\(.gitUserEmail)"'
 hanko status --offline --json | jq '.folders[].folder.name, .global.email'
 ```
 
-`source` ist `folder` (hanko-Ordner), `handmade` (eigene Regel), `repo` (im Repo selbst eingestellt) oder `global`.
+`source` is `folder` (a hanko folder), `handmade` (a rule of your own), `repo` (set in the repo itself) or `global`.
 
-`hanko status --json` liefert `folders` (jeweils `folder` und `auth`), `global` (die Standard-Identität), `handmade` (deine
-eigenen Regeln) und `shell` (Stand der glab/gh-Startskripte).
+`hanko status --json` returns `folders` (each with `folder` and `auth`), `global` (the default identity), `handmade` (your own rules) and
+`shell` (the state of the glab/gh wrappers).
 
-## Beispiel: Identität im Prompt
+## Example: show the identity in your prompt
 
 ```sh
 # ~/.zshrc
+setopt PROMPT_SUBST
 hanko_prompt() { hanko which --json 2>/dev/null | jq -r '.email // empty'; }
 RPROMPT='%F{208}$(hanko_prompt)%f'
 ```
 
-## Gefahrlos ausprobieren
+## Try it safely
 
-hanko richtet sich nach `HOME` und, falls gesetzt, `HANKO_DATA_DIR`. So probierst du alles aus, ohne deine echte Konfiguration anzufassen:
+hanko follows `HOME` and, if set, `HANKO_DATA_DIR`. That lets you try everything without touching your real configuration:
 
 ```sh
 export HOME=$(mktemp -d) HANKO_DATA_DIR=/tmp/hanko-test
 hanko global set --name "Test" --email test@example.org
-hanko add ~/code/x --email a@b.de --name A
+hanko add ~/code/x --email a@example.org --name A
 cat ~/.gitconfig
 ```

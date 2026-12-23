@@ -1,37 +1,33 @@
 # hanko 判子
 
-**Pro Ordner die richtige Git-Identität. Ohne Umschalten.**
+**The right Git identity in every folder. No switching.**
 
-> **English:** hanko is a macOS command-line tool with an optional window (`hanko app`). It sets your Git identity, SSH key and
-> `gh`/`glab` login per folder, so work and private repositories never mix. Tokens stay in the macOS keychain. The interface and
-> the documentation are in German.
+A commit in a work project, signed with your private email address. To prevent that, tell hanko once per folder who you are there:
 
-Ein Commit im Firmenprojekt, und darunter steht deine private E-Mail-Adresse. Damit das nicht passiert, sagst du hanko einmal pro
-Ordner, wer du dort bist:
-
-| | `~/code/firma` | `~/code/oss` |
+| | `~/code/work` | `~/code/oss` |
 |---|---|---|
-| **Commits als** | `mara@firma.example` | `mara@users.noreply.github.com` |
-| **SSH-Schlüssel** | `id_ed25519_firma` | `id_ed25519_oss` |
-| **Angemeldet bei** | GitLab der Firma (`glab`) | GitHub (`gh`) |
+| **Commits as** | `mara@work.example` | `mara@users.noreply.github.com` |
+| **SSH key** | `id_ed25519_work` | `id_ed25519_oss` |
+| **Signed in to** | GitLab (`glab`) | GitHub (`gh`) |
 
-Danach wechselst du nur noch den Ordner. Name, E-Mail, Schlüssel und Anmeldung wechseln mit.
+From then on you just change folders. Name, email, key and sign-in change with you.
 
-Der Name kommt vom *Hanko*, dem japanischen Namensstempel, den man dort setzt, wo andere unterschreiben. hanko gibt jedem deiner
-Ordner seinen eigenen Stempel.
+A *hanko* is the Japanese name seal people use where others would sign. This one gives each of your folders its own seal.
 
-## Installieren
+> hanko runs on macOS. The documentation is in English, but the app and the command output are currently in German.
 
-hanko läuft auf macOS. Mit Homebrew, sobald das erste [Release](https://github.com/timosg/hanko/releases) da ist:
+## Install
+
+With Homebrew, once the first [release](https://github.com/timosg/hanko/releases) is out:
 
 ```sh
 brew install timosg/tap/hanko
 ```
 
 <details>
-<summary>Aus dem Quellcode bauen</summary>
+<summary>Build from source</summary>
 
-Du brauchst [Rust](https://rustup.rs), [Bun](https://bun.sh) und die Xcode Command Line Tools.
+You need [Rust](https://rustup.rs), [Bun](https://bun.sh) and the Xcode Command Line Tools.
 
 ```sh
 git clone https://github.com/timosg/hanko.git
@@ -41,85 +37,84 @@ bun run tauri build        # → target/release/hanko
 mkdir -p ~/.local/bin && install -m 755 target/release/hanko ~/.local/bin/hanko
 ```
 
-`~/.local/bin` muss im `PATH` stehen. Nur den Befehl ohne Fenster baust du mit `cargo install --path crates/hanko-cli`, dafür reicht Rust.
+`~/.local/bin` must be in your `PATH`. To build only the command, without the app, run `cargo install --path crates/hanko-cli`. That
+needs only Rust.
 
 </details>
 
-Lädst du das Archiv stattdessen mit dem Browser herunter, blockiert macOS den Start, weil hanko nicht mit einer Developer-ID signiert
-ist. Wie du die Datei prüfst und freigibst, steht in der [Installationsanleitung](https://timosg.github.io/hanko/start/installation/).
+If you download the archive with a browser instead, macOS blocks hanko because it is not signed with a Developer ID. The
+[installation guide](https://timosg.github.io/hanko/start/installation/) shows how to verify and unblock it.
 
-## Loslegen
+## Get started
 
 ```sh
-# 1. Ordner einrichten, mit neuem SSH-Schlüssel und GitLab-Anmeldung
-hanko add ~/code/firma --email du@firma.de --new-key --gitlab git.firma.de
+# 1. Set up a folder with a new SSH key and a GitLab sign-in
+hanko add ~/code/work --email you@work.example --new-key --gitlab gitlab.work.example
 
-# 2. Public Key kopieren und beim Git-Server unter „SSH Keys“ einfügen
-hanko key firma --copy
+# 2. Copy the public key and add it to your Git server under "SSH Keys"
+hanko key work --copy
 
-# 3. Token hinterlegen, die Eingabe bleibt verdeckt
-hanko login firma
+# 3. Enter your access token (the input stays hidden)
+hanko login work
 
-# 4. glab und gh im Terminal pro Ordner anmelden (einmalig)
+# 4. Use the folder's sign-in for glab and gh in your terminal (once)
 hanko shell install
 
-# 5. Prüfen, ob E-Mail, SSH und Anmeldung stimmen
-hanko check firma
+# 5. Check that email, SSH and sign-in work
+hanko check work
 ```
 
-Lieber klicken? `hanko app` öffnet dasselbe als Fenster. Terminal und App zeigen immer denselben Stand.
+Prefer clicking? `hanko app` opens the same thing in a window. The terminal and the app always show the same state.
 
-Du hast schon eigene `includeIf`-Regeln in `~/.gitconfig`? hanko zeigt sie an und ändert sie erst, wenn du sie mit `hanko adopt`
-übernimmst.
+Already have your own `includeIf` rules in `~/.gitconfig`? hanko lists them and leaves them alone until you take them over with
+`hanko adopt`.
 
-## Die wichtigsten Befehle
+## Commands you will use most
 
-| Befehl | |
+| Command | |
 |---|---|
-| `hanko` | Alle Ordner mit Identität, Schlüssel und Anmeldung |
-| `hanko which` | Welche Identität gilt hier gerade? |
-| `hanko add <ordner>` | Ordner einrichten |
-| `hanko edit <ordner>` | Ordner ändern |
-| `hanko login <ordner>` | `glab` oder `gh` für diesen Ordner anmelden |
-| `hanko check <ordner>` | E-Mail, SSH und Anmeldung prüfen |
-| `hanko global set` | Identität für alle anderen Ordner festlegen |
-| `hanko app` | Die App öffnen |
-| `hanko uninstall` | Alles rückgängig machen |
+| `hanko` | Show all folders with identity, key and sign-in |
+| `hanko which` | Show which identity applies here |
+| `hanko add <folder>` | Set up a folder |
+| `hanko edit <folder>` | Change a folder |
+| `hanko login <folder>` | Sign in to `glab` or `gh` for this folder |
+| `hanko check <folder>` | Check email, SSH and sign-in |
+| `hanko global set` | Set the identity for all other folders |
+| `hanko app` | Open the app |
+| `hanko uninstall` | Undo everything |
 
-`hanko --help` zeigt alle Befehle, `--json` gibt maschinenlesbar aus. Mehr dazu in der
-[Befehlsübersicht](https://timosg.github.io/hanko/cli/befehle/).
+`hanko --help` lists every command, and `--json` gives machine-readable output. See the
+[command reference](https://timosg.github.io/hanko/cli/commands/).
 
-## Was hanko auf deinem Mac ändert
+## What hanko changes on your Mac
 
-- **Git:** hanko schreibt normale `includeIf`-Regeln in einen eigenen, markierten Block in `~/.gitconfig`. Nichts läuft im
-  Hintergrund. Vor jeder Änderung legt hanko eine Sicherung an.
-- **Außerhalb des Blocks** ändert hanko nur etwas, wenn du deine Standard-Identität setzt oder eine eigene Regel übernimmst.
-- **Tokens** liegen im macOS-Schlüsselbund, nie in einer Datei und nie im Log. Bevor hanko ein Token speichert, prüft es beim
-  Server, ob es gültig ist.
-- **`glab` und `gh`** sind nach `hanko shell install` nur noch in deinen Ordnern angemeldet. Bei GitHub hat jeder Ordner sein
-  eigenes Token, bei GitLab teilen sich alle Ordner auf demselben Server ein Konto.
-- **Rückweg:** `hanko uninstall` zeigt zuerst, was passiert, und macht dann alles rückgängig. SSH-Schlüssel und Sicherungen bleiben.
+- **Git:** hanko writes standard `includeIf` rules into its own marked block in `~/.gitconfig`. Nothing runs in the background.
+  hanko makes a backup before every change.
+- **Outside that block,** hanko changes something only when you set your default identity or adopt a rule of your own.
+- **Tokens** live in the macOS keychain, never in a file or a log. Before saving a token, hanko asks the server whether it is valid.
+- **`glab` and `gh`** are signed in only inside your folders once you have run `hanko shell install`. On GitHub, every folder has its
+  own token. On GitLab, all folders on the same server share one account.
+- **The way back:** `hanko uninstall` first shows what will happen, then undoes everything. SSH keys and backups stay.
 
-Die Details stehen in der Dokumentation: [~/.gitconfig](https://timosg.github.io/hanko/konzepte/gitconfig/),
-[glab und gh pro Ordner](https://timosg.github.io/hanko/konzepte/glab-gh/),
-[Worktrees und Companions](https://timosg.github.io/hanko/konzepte/worktrees-companions/),
-[Sicherheit](https://timosg.github.io/hanko/mehr/sicherheit/).
+Read more about [~/.gitconfig](https://timosg.github.io/hanko/concepts/gitconfig/),
+[glab and gh per folder](https://timosg.github.io/hanko/concepts/glab-gh/),
+[worktrees and companions](https://timosg.github.io/hanko/concepts/worktrees-companions/) and
+[security](https://timosg.github.io/hanko/more/security/).
 
-## Entwickeln
+## Develop
 
 ```sh
 bun install
-bun run app                # App aus dem Quellcode starten
-bun run dev                # Oberfläche im Browser, mit Testdaten
-cargo test --workspace     # Tests, mit echtem git in einem temporären HOME
+bun run app                # run the app from source
+bun run dev                # open the interface in a browser, with sample data
+cargo test --workspace     # run the tests, with real git in a temporary HOME
 ```
 
-Wie das Projekt aufgebaut ist und wie ein Release entsteht, steht unter
-[Entwicklung](https://timosg.github.io/hanko/mehr/entwicklung/). Wie hanko intern arbeitet, steht unter
-[Interna](https://timosg.github.io/hanko/mehr/interna/).
+[Development](https://timosg.github.io/hanko/more/development/) explains the project layout and releases.
+[Internals](https://timosg.github.io/hanko/more/internals/) covers what hanko does under the hood.
 
-Eine Sicherheitslücke gefunden? Melde sie bitte vertraulich, siehe [SECURITY.md](SECURITY.md).
+Found a vulnerability? Report it privately as described in [SECURITY.md](SECURITY.md).
 
-## Lizenz
+## License
 
-[MIT](LICENSE). Die Lizenzen der eingebauten Pakete und Schriften liegen jedem Release als `THIRD-PARTY-LICENSES.txt` bei.
+[MIT](LICENSE). Every release includes the licenses of the bundled packages and fonts in `THIRD-PARTY-LICENSES.txt`.

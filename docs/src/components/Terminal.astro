@@ -1,6 +1,6 @@
 ---
 /** A terminal that types a command and then reveals its output line by line once it scrolls into view.
- *  The output is real `hanko` output (captured against a throwaway HOME). Without JS it is simply shown. */
+ *  The output is taken from real `hanko` output, without its German lines. Without JS it is simply shown. */
 interface Line { t: string; c?: "ok" | "dim" | "seal" | "head" | "on" | "off" }
 interface Props { title?: string; command: string; lines: Line[] }
 const { title = "zsh", command, lines } = Astro.props;

@@ -1,25 +1,25 @@
 ---
 title: Installation
-description: hanko mit Homebrew oder aus dem Quellcode installieren.
+description: Install hanko with Homebrew or build it from source.
 sidebar:
   order: 2
 ---
 
 import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
 
-hanko läuft auf **macOS** und besteht aus einer einzigen Datei: dem Befehl `hanko`, der mit `hanko app` auch die App öffnet. Für die
-Anmeldung pro Ordner brauchst du außerdem `glab` für GitLab oder `gh` für GitHub, zum Beispiel über Homebrew.
+hanko runs on **macOS** and is a single file: the `hanko` command, which also opens the app with `hanko app`. To sign in per folder, you
+also need `glab` for GitLab or `gh` for GitHub, for example from Homebrew.
 
 <Tabs>
   <TabItem label="Homebrew">
-    Verfügbar, sobald das erste [Release](https://github.com/timosg/hanko/releases) da ist:
+    Available once the first [release](https://github.com/timosg/hanko/releases) is out:
 
     ```sh
     brew install timosg/tap/hanko
     ```
   </TabItem>
-  <TabItem label="Aus dem Quellcode">
-    Du brauchst [Rust](https://rustup.rs), [Bun](https://bun.sh) und die Xcode Command Line Tools (`xcode-select --install`).
+  <TabItem label="From source">
+    You need [Rust](https://rustup.rs), [Bun](https://bun.sh) and the Xcode Command Line Tools (`xcode-select --install`).
 
     ```sh
     git clone https://github.com/timosg/hanko.git
@@ -29,10 +29,10 @@ Anmeldung pro Ordner brauchst du außerdem `glab` für GitLab oder `gh` für Git
     mkdir -p ~/.local/bin && install -m 755 target/release/hanko ~/.local/bin/hanko
     ```
 
-    `~/.local/bin` muss im `PATH` stehen.
+    `~/.local/bin` must be in your `PATH`.
   </TabItem>
-  <TabItem label="Nur CLI">
-    Ohne App. Dafür reicht [Rust](https://rustup.rs):
+  <TabItem label="Command only">
+    Without the app. This needs only [Rust](https://rustup.rs):
 
     ```sh
     git clone https://github.com/timosg/hanko.git
@@ -43,25 +43,25 @@ Anmeldung pro Ordner brauchst du außerdem `glab` für GitLab oder `gh` für Git
   </TabItem>
 </Tabs>
 
-Damit `glab` und `gh` im Terminal die Anmeldung des jeweiligen Ordners nutzen, führe einmal aus:
+To make `glab` and `gh` in your terminal use the sign-in of the current folder, run this once:
 
 ```sh
 hanko shell install
 ```
 
-<Aside type="note" title="Nicht signiert">
-hanko ist nicht mit einer Developer-ID signiert. Mit Homebrew oder beim eigenen Build merkst du davon nichts. Lädst du das Archiv
-mit dem Browser herunter, blockiert macOS den Start. So gibst du die Datei frei:
+<Aside type="note" title="Not signed">
+hanko is not signed with a Developer ID. With Homebrew or your own build, you will not notice. If you download the archive with a
+browser, macOS blocks hanko. To unblock it:
 
-1. Prüfe, dass das Archiv aus dem Release-Workflow von hanko stammt: `gh attestation verify hanko-*.tar.gz --repo timosg/hanko`
-2. Entpacke es und hebe die Sperre auf: `xattr -d com.apple.quarantine hanko`
+1. Verify that the archive comes from hanko's release workflow: `gh attestation verify hanko-*.tar.gz --repo timosg/hanko`
+2. Unpack it and remove the block: `xattr -d com.apple.quarantine hanko`
 </Aside>
 
-## Prüfen
+## Check the installation
 
 ```sh
 hanko --version
-hanko            # Überblick, anfangs ohne Ordner
+hanko            # overview, empty at first
 ```
 
-Weiter mit [Dein erster Ordner](../erster-ordner/).
+Next, set up [your first folder](../first-folder/).
