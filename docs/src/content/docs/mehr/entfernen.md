@@ -21,7 +21,7 @@ Oder in der App unter *Technische Details* → **hanko vollständig entfernen**.
 5. Zuletzt wird `~/Library/Application Support/io.github.timosg.hanko/` gelöscht.
 
 Den Datenordner löscht hanko nur, wenn er nachweislich hanko gehört: kein Symlink, nicht `$HOME` oder darüber, und nur hankos eigene
-Einträge (`profiles.json`, `folders.tsv`, `known_hosts`, `.lock`, `app.lock`, `app.sock`, `bin/`, `cli/`). Sonst bricht der Rückbau ab, bevor sich etwas ändert,
+Einträge (`profiles.json`, `folders.tsv`, `companions.json`, `known_hosts`, `.lock`, `app.lock`, `app.sock`, `bin/`, `cli/`). Sonst bricht der Rückbau ab, bevor sich etwas ändert,
 etwa bei einem falsch gesetzten `HANKO_DATA_DIR`.
 
 ## Was bleibt

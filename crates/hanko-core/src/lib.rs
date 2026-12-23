@@ -3,6 +3,7 @@
 
 pub mod checks;
 pub mod cliscope;
+pub mod companions;
 pub mod forge;
 pub mod fsutil;
 pub mod gh;

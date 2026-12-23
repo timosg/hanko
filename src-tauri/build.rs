@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
     "save_profile",
     "delete_profile",
     "apply_git_config",
+    "sync_companions",
     "list_ssh_keys",
     "ssh_key_exists",
     "generate_ssh_key",

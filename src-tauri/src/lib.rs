@@ -1,6 +1,7 @@
 //! The window (`hanko app`): Tauri commands on top of [`hanko_core::Hanko`], the same core the
 //! `hanko` CLI uses. Every command runs its work off the main thread.
 
+use hanko_core::companions::CompanionSync;
 use hanko_core::forge::{self, Forge};
 use hanko_core::instance::Instance;
 use hanko_core::{checks, cliscope, native, paths, profiles::Profile, ssh, uninstall, AdoptResult, ApplyResult, DeleteResult, FolderLogin, Hanko, ProfileView, SaveResult};
@@ -24,6 +25,13 @@ async fn save_profile(app: tauri::AppHandle, profile: Profile) -> Result<SaveRes
 #[tauri::command]
 async fn delete_profile(app: tauri::AppHandle, profile_id: String) -> Result<DeleteResult, String> {
     blocking(app, move |h| h.delete_profile(&profile_id)).await
+}
+
+/// Brings mate companions to their folders. The window calls it once its data is there and
+/// after every change to a folder, and shows what happened.
+#[tauri::command]
+async fn sync_companions(app: tauri::AppHandle) -> Result<CompanionSync, String> {
+    blocking(app, |h| h.sync_companions()).await
 }
 
 #[tauri::command]
@@ -217,6 +225,7 @@ pub fn run() -> Result<(), String> {
             save_profile,
             delete_profile,
             apply_git_config,
+            sync_companions,
             list_ssh_keys,
             ssh_key_exists,
             generate_ssh_key,

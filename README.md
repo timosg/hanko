@@ -40,6 +40,7 @@ hanko check firma                       # Commits, SSH und Anmeldung wirklich pr
 hanko edit firma --email neu@firma.de   # ändern; ein aktiver Ordner bleibt aktiv
 hanko rules                             # alle Regeln in ~/.gitconfig, auch die von Hand eingerichteten
 hanko adopt ~/code/kunde                # eine von Hand eingerichtete Regel übernehmen
+hanko link firma ~/.mate/companions/x   # weiterer Ordner mit derselben Identität und Anmeldung (ohne Angaben: Companions zeigen)
 hanko global set --name "Max Muster" --email max@privat.de
 hanko shell install                     # glab/gh pro Ordner im Terminal (und `hanko` im PATH)
 hanko app                               # die Oberfläche in einem Fenster öffnen
@@ -143,6 +144,7 @@ Ein Cargo-Workspace mit drei Crates: `crates/hanko-core` (alles, was hanko tut, 
 | `src/components/wrapper-setup.tsx` | glab/gh-Wrapper einrichten und entfernen |
 | `crates/hanko-core/src/instance.rs` | Nur ein Fenster pro Datenordner: Sperre `app.lock`, ein zweiter Start holt es über `app.sock` nach vorn |
 | `crates/hanko-core/src/uninstall.rs` | „hanko vollständig entfernen“: Vorschau und Rückbau |
+| `crates/hanko-core/src/companions.rs` | `hanko link`/`unlink` und die automatische Zuordnung von mate-Companions |
 | `crates/hanko-core/src/cliscope.rs` | glab/gh pro Ordner: Config-Ordner, `folders.tsv`, Wrapper-Skripte, Links in `~/.local/bin` |
 | `src/components/token-form.tsx` | Token-Eingabe: der Wert bleibt nur im Eingabefeld und wird beim Absenden sofort geleert |
 | `src/dev-mock.ts` | Testdaten für die Browser-Vorschau (nicht im Produktions-Bundle) |
@@ -174,7 +176,14 @@ Schreiben ersetzt es sie durch die neuen Namen. Von selbst schreibt hanko dafür
 - **Neue SSH-Keys** sind ed25519, liegen in `~/.ssh/` und haben keine Passphrase, weil sich eine Passphrase nicht sicher nicht-interaktiv übergeben lässt. Vorhandene Keys überschreibt die App nie.
   App und CLI zeigen nach dem Erzeugen, wie man nachträglich eine Passphrase setzt und sie im Schlüsselbund ablegt:
   `ssh-keygen -p -f <key>`, `ssh-add --apple-use-keychain <key>` und `UseKeychain yes` in `~/.ssh/config`.
-- **Check:** Als Test-Repo dient der Ordner selbst oder sein erstes Unterverzeichnis mit `.git`. Geprüft werden
+- **Worktrees:** Es gilt der Ordner des Haupt-Repos, egal wo der Worktree liegt: für Git von selbst (`gitdir:`), für glab/gh über
+  `git rev-parse --absolute-git-dir` im Startskript. Liegt das Haupt-Repo in keinem Ordner, zählt der aktuelle Pfad.
+- **mate-Companions** aus `~/.mate/config.yaml` ordnet hanko automatisch zu, wenn genau ein aktiver Ordner passt: der, dessen Repos überwiegend
+  denselben Git-Server nutzen (`origin`). Das geschieht beim App-Start, bei `hanko` (ohne `--json`) und nach dem Einrichten oder Ändern eines
+  Ordners. Eigene Regeln, mit `hanko unlink` herausgenommene und mehrdeutige Companions bleiben unberührt. Ändern sich die Ordner, prüft hanko nur
+  seine eigenen Zuordnungen neu; welche das sind, steht in `companions.json`. Jeder weitere Ordner bekommt eine eigene Regel im Block mit
+  derselben Identitätsdatei.
+- **Check:** Als Test-Repo dient der Ordner selbst oder sein erstes Unterverzeichnis mit `.git` (Haupt-Repos vor Worktrees). Geprüft werden
   `git config user.email`, `ssh -T git@<host>` mit dem Profil-Key (`BatchMode`, `StrictHostKeyChecking=yes`) und `glab auth status` bzw. `gh auth status`.
 
 ## Datenmodell
@@ -187,6 +196,7 @@ type Profile = {
   forge?: "gitlab" | "github";
   forgeHost?: string;   // bei GitHub ohne Angabe: github.com
   configFile?: string;  // übernommene Datei; sonst ~/.gitconfig-<name>
+  linked?: string[];    // weitere Ordner, über `hanko link` oder automatisch (mate-Companions)
 };
 ```
 Profile im alten Format mit `gitlabHost` werden beim Laden automatisch übernommen (`forge: "gitlab"`).
@@ -222,7 +232,7 @@ verändert, auch die globale Anmeldung nicht. Bei GitHub-Classic-Tokens prüft h
 
 - Jeder Ordner hat eigene glab/gh-Konfigurationsordner unter `~/Library/Application Support/io.github.timosg.hanko/cli/<profil-id>/{gh,glab}`
   (`GH_CONFIG_DIR`/`GLAB_CONFIG_DIR`). Darin stehen keine Tokens; die liegen weiter im macOS-Schlüsselbund.
-- Startskripte `…/io.github.timosg.hanko/bin/{gh,glab}` suchen den aktuellen Ordner (`pwd -P`) in `folders.tsv` (spezifischster zuerst), setzen
+- Startskripte `…/io.github.timosg.hanko/bin/{gh,glab}` suchen den aktuellen Ordner (`pwd -P`, in Worktrees das Haupt-Repo) in `folders.tsv` (spezifischster zuerst), setzen
   den passenden Config-Ordner und starten das echte Programm. Außerhalb aller Ordner zeigen sie auf einen leeren Ordner (`cli/none`),
   also keine Anmeldung, und lehnen `auth login` ab (bei gh auch `auth token` und `auth git-credential`, die sonst das Token einer
   noch vorhandenen globalen Anmeldung aus dem Schlüsselbund holen).
@@ -254,7 +264,7 @@ selbst eingerichtete Ordner bekommen ihre Regel zurück, der hanko-Block in `~/.
 verschwinden (ein Schreibvorgang mit Sicherung; schlägt er fehl, passiert nichts weiter), die glab/gh-Anmeldungen der Ordner
 werden abgemeldet, Links in `~/.local/bin`, Startskripte und Blöcke in Shell-Dateien entfernt, zuletzt `~/Library/Application Support/io.github.timosg.hanko/`
 gelöscht. Gelöscht wird dieser Ordner nur, wenn er nachweislich hanko gehört:
- kein Symlink, nicht `$HOME` oder darüber und nur hankos eigene Einträge (`profiles.json`, `folders.tsv`, `known_hosts`, `.lock`, `app.lock`, `app.sock`, `bin/`, `cli/`).
+ kein Symlink, nicht `$HOME` oder darüber und nur hankos eigene Einträge (`profiles.json`, `folders.tsv`, `companions.json`, `known_hosts`, `.lock`, `app.lock`, `app.sock`, `bin/`, `cli/`).
  Sonst bricht der Rückbau ab, bevor sich etwas ändert, z. B. bei einem falsch gesetzten `HANKO_DATA_DIR`. **Bleiben:** SSH-Schlüssel (evtl. schon bei GitLab/GitHub eingetragen) und alle Sicherungen. Danach die App in den Papierkorb.
 
 ## Sicherheit

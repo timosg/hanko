@@ -152,6 +152,7 @@ export function ProfileDetail(props: {
               {profile.configFile && profile.applied
                 ? `Der Ordner funktioniert danach weiter wie vor hanko: Die Regel für ${profile.directory} kommt zurück in deinen Teil von ~/.gitconfig und nutzt weiter ${profile.configFile}.`
                 : `Repos in ${profile.directory} nutzen danach wieder deine Standard-Identität.`}{" "}
+              {!!profile.linked?.length && `Auch ${profile.linked.join(", ")} verliert Identität und Anmeldung dieses Ordners. `}
               {cli
                 ? `Der SSH-Schlüssel bleibt erhalten. Die ${cli}-Anmeldung des Ordners wird entfernt; ein Token, das ein anderer Ordner noch nutzt, bleibt im Schlüsselbund.`
                 : "Der SSH-Schlüssel bleibt erhalten."}
@@ -390,7 +391,9 @@ function CheckResults({ status }: { status: ReturnType<typeof useProfileStatus> 
 function Details({ profile, authLines, testRepo }: { profile: ProfileView; authLines: string[]; testRepo?: string | null }) {
   const sshCommand = profile.sshKeyPath ? `\n[core]\n\tsshCommand = ssh -i ${profile.sshKeyPath} -o IdentitiesOnly=yes` : "";
   const file = `[user]\n\tname = ${profile.gitUserName}\n\temail = ${profile.gitUserEmail}${sshCommand}`;
-  const block = `# >>> hanko >>>\n[includeIf "gitdir:${profile.directory}"]\n    path = ${profile.profileFile}\n# <<< hanko <<<`;
+  const linked = profile.linked ?? [];
+  const rules = [profile.directory, ...linked].map((d) => `[includeIf "gitdir:${d}"]\n    path = ${profile.profileFile}\n`).join("");
+  const block = `# >>> hanko >>>\n${rules}# <<< hanko <<<`;
   return (
     <Collapsible>
       <CollapsibleTrigger className="group flex items-center gap-1 text-[0.85rem] text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground">
@@ -404,6 +407,11 @@ function Details({ profile, authLines, testRepo }: { profile: ProfileView; authL
             {profile.configFile && " (übernommen: der Rest der Datei bleibt unverändert)"} und bindet sie in ~/.gitconfig für diesen Ordner ein. Vor jeder
             Änderung entsteht eine Sicherung ~/.gitconfig.bak-….
           </Muted>
+          {linked.length > 0 && (
+            <Muted>
+              Gilt auch für <span className="font-mono break-all">{linked.join(", ")}</span>. Aufheben mit hanko unlink.
+            </Muted>
+          )}
           <CodeBlock label={profile.profileFile}>{file}</CodeBlock>
           <CodeBlock label="~/.gitconfig">{block}</CodeBlock>
           {authLines.length > 0 && <CodeBlock label={`${forgeInfo[profile.forge ?? "gitlab"].cli} auth status`}>{authLines.join("\n")}</CodeBlock>}

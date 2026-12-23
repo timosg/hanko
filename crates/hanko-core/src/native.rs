@@ -25,7 +25,7 @@ pub struct RawRule {
     pub line: usize,
 }
 
-fn unquote(value: &str) -> String {
+pub(crate) fn unquote(value: &str) -> String {
     let mut out = String::new();
     let mut in_quotes = false;
     let mut chars = value.trim().chars();
@@ -46,7 +46,7 @@ fn unquote(value: &str) -> String {
 }
 
 /// `[includeIf "gitdir:~/x/"]` -> Some(("includeif", Some("gitdir:~/x/"))).
-fn parse_header(line: &str) -> Option<(String, Option<String>)> {
+pub(crate) fn parse_header(line: &str) -> Option<(String, Option<String>)> {
     let inner = line.trim().strip_prefix('[')?;
     let end = inner.rfind(']')?;
     let inner = &inner[..end];
@@ -271,19 +271,19 @@ pub fn build_overview(content: &str, home: &Path, profiles: &[Profile]) -> GitOv
             let profile_id = if r.managed {
                 profiles
                     .iter()
-                    .find(|p| Some(&p.directory) == directory.as_ref() && p.include_path() == *path)
+                    .find(|p| p.directories().any(|d| Some(d) == directory.as_ref()) && p.include_path() == *path)
                     .map(|p| p.id.clone())
             } else {
-                directory.as_ref().and_then(|d| profiles.iter().find(|p| &p.directory == d)).map(|p| p.id.clone())
+                directory.as_ref().and_then(|d| profiles.iter().find(|p| p.directories().any(|x| x == d))).map(|p| p.id.clone())
             };
             if !r.managed
                 && let Some(d) = &directory {
-                    for p in profiles.iter().filter(|p| overlaps(&p.directory, d)) {
+                    for (p, dir) in profiles.iter().flat_map(|p| p.directories().map(move |dir| (p, dir))).filter(|(_, dir)| overlaps(dir, d)) {
                         let block_wins = raw.iter().any(|o| o.managed && o.line > r.line);
-                        notes.push(if &p.directory == d && block_wins {
+                        notes.push(if dir == d && block_wins {
                             format!("Gleicher Ordner wie Profil „{}“; der App-Block steht weiter unten und gewinnt", p.name)
                         } else {
-                            format!("Überschneidet sich mit Profil „{}“ ({})", p.name, p.directory)
+                            format!("Überschneidet sich mit Profil „{}“ ({dir})", p.name)
                         });
                     }
                 }
@@ -334,9 +334,10 @@ pub fn build_overview(content: &str, home: &Path, profiles: &[Profile]) -> GitOv
         }
     }
     // Editing a file shared by several rules affects all of them.
-    let files: Vec<(String, usize)> = rules.iter().map(|r| (r.file.clone(), r.line)).collect();
+    // Linked folders share theirs on purpose.
+    let files: Vec<(String, usize, Option<String>)> = rules.iter().map(|r| (r.file.clone(), r.line, r.profile_id.clone().filter(|_| r.managed))).collect();
     for r in &mut rules {
-        let others = files.iter().filter(|(f, l)| *f == r.file && *l != r.line).count();
+        let others = files.iter().filter(|(f, l, p)| *f == r.file && *l != r.line && !(r.managed && p.is_some() && *p == r.profile_id)).count();
         if others > 0 && r.kind == "gitdir" {
             r.notes.push(format!("{} wird auch von {others} weiteren Regel(n) eingebunden", r.file));
         }
@@ -398,6 +399,7 @@ pub fn profile_from_rule(rule: &Rule, global: &Identity, existing: &[Profile]) -
         forge,
         forge_host: forge.and_then(|f| f.default_host()).map(str::to_string),
         config_file: Some(rule.file.clone()),
+        linked: vec![],
     })
 }
 

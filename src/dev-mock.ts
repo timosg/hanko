@@ -163,6 +163,8 @@ export function installDevMock() {
       case "apply_git_config":
         profiles = profiles.map((p) => (p.id === a.profileId ? { ...p, applied: true } : p));
         return { profileFile: "~/.gitconfig-x", backup: "~/.gitconfig.bak-20261217-101500" };
+      case "sync_companions":
+        return { assigned: [], released: [], failed: [] };
       case "list_ssh_keys":
         return [{ path: "~/.ssh/id_ed25519_firma", comment: "max@example.org" }];
       case "copy_public_key":

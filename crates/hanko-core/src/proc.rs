@@ -99,6 +99,8 @@ pub fn run_env(
 
     let start = Instant::now();
     let mut timed_out = false;
+    // Most calls are git and done within milliseconds.
+    let mut pause = Duration::from_millis(1);
     let status = loop {
         match child.try_wait().map_err(|e| format!("{name}: {e}"))? {
             Some(status) => break Some(status),
@@ -107,7 +109,10 @@ pub fn run_env(
                 let _ = child.kill();
                 break child.wait().ok();
             }
-            None => std::thread::sleep(Duration::from_millis(25)),
+            None => {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(25));
+            }
         }
     };
 

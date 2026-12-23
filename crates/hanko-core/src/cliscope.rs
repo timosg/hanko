@@ -6,7 +6,8 @@
 //!
 //! In the terminal, small wrapper scripts (`bin/gh`, `bin/glab`) pick the
 //! directory from the current folder via `folders.tsv` and then run the real
-//! binary. Outside all folders they use an empty directory, so there is no
+//! binary. In a git worktree the main repo's folder counts, wherever the worktree is, as it
+//! does for git's own `gitdir:` rules. Outside all folders they use an empty directory, so there is no
 //! login at all. `bin/hanko` links to the hanko binary itself, so the CLI comes along.
 //! Links in `~/.local/bin` bring them into `PATH`, no shell file is touched. Where that folder
 //! does not come first, a marked `PATH` line in the shell files ([`SHELL_FILES`]) is the
@@ -569,10 +570,12 @@ fn shell_path(p: &Path, home: &Path) -> String {
 pub fn render_map(profiles: &[Profile], home: &Path) -> String {
     let mut rows: Vec<(String, &str, &str)> = vec![];
     for p in profiles {
-        let Ok(abs) = paths::expand_tilde_with(&p.directory, home) else { continue };
-        let mut dirs = vec![abs.to_string_lossy().into_owned()];
-        if let Ok(real) = fs::canonicalize(&abs) {
-            dirs.push(real.to_string_lossy().into_owned());
+        let mut dirs = vec![];
+        for abs in p.directories().filter_map(|d| paths::expand_tilde_with(d, home).ok()) {
+            dirs.push(abs.to_string_lossy().into_owned());
+            if let Ok(real) = fs::canonicalize(&abs) {
+                dirs.push(real.to_string_lossy().into_owned());
+            }
         }
         // Validated hostnames: no tabs, newlines or shell syntax.
         let host = match p.forge {
@@ -1060,12 +1063,20 @@ unset token
 # Änderungen werden überschrieben.
 base={base}
 here="$(pwd -P 2>/dev/null || pwd)/"
+# Worktree (oder Submodul): Es zählt wie bei git der Ordner des Haupt-Repos, sonst der aktuelle.
+# Ein gesetztes GIT_DIR (Hooks) zählt mit Absicht: gh und glab arbeiten dann mit demselben Repo.
+gitdir="$(git rev-parse --absolute-git-dir 2>/dev/null)"
+case "$here" in "${{gitdir%/.git}}/"*) gitdir= ;; esac
 profile={NONE}
 host=
-if [ -r "$base/folders.tsv" ]; then
+pick() {{
   while IFS='	' read -r folder id host; do
-    case "$here" in "$folder"*) profile=$id; break ;; esac
+    case "$1" in "$folder"*) profile=$id; return ;; esac
   done < "$base/folders.tsv"
+}}
+if [ -r "$base/folders.tsv" ]; then
+  if [ -n "$gitdir" ]; then pick "$gitdir/"; fi
+  if [ "$profile" = {NONE} ]; then pick "$here"; fi
 fi
 if [ "$profile" = {NONE} ] && [ "$1" = auth ] && [ "$2" = login ]; then
   echo "hanko: {tool}-Anmeldungen gelten nur pro Ordner. Bitte in hanko oder in einem Ordner aus hanko anmelden." >&2
@@ -1093,6 +1104,7 @@ mod tests {
             forge: None,
             forge_host: None,
             config_file: None,
+            linked: vec![],
         }
     }
 
@@ -1343,6 +1355,39 @@ mod tests {
         assert_eq!(outside, format!("{}/cli/none/gh|repo view", base.display()));
         let (code, out) = run(tmp.path(), &["auth", "login"]);
         assert_eq!((code, out.as_str()), (Some(1), ""), "login outside folders is refused");
+
+        // A worktree belongs to its main repo's folder, like git's `gitdir:` rules see it,
+        // even if it lies in another folder. A plain repo and a folder without one: by path.
+        let git = |dir: &Path, args: &[&str]| {
+            let id = ["-c", "user.name=T", "-c", "user.email=t@x", "-c", "commit.gpgsign=false"];
+            assert!(std::process::Command::new("/usr/bin/git").args(id).args(args).current_dir(dir).output().unwrap().status.success(), "{args:?}");
+        };
+        let privat = kunde.parent().unwrap().join("privat");
+        let free = fs::canonicalize(tmp.path()).unwrap().join("free");
+        for d in [&privat, &free] {
+            fs::create_dir_all(d).unwrap();
+            git(d, &["init", "-q"]);
+            git(d, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        }
+        git(&work, &["init", "-q"]);
+        git(&work, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        fs::write(base.join("folders.tsv"), format!("{}/\tid-kunde\n{}/\tid-privat\n", kunde.display(), privat.display())).unwrap();
+        let add = |repo: &Path, at: PathBuf| {
+            git(repo, &["worktree", "add", "-q", "--detach", &at.to_string_lossy()]);
+            fs::create_dir_all(at.join("sub")).unwrap();
+            at
+        };
+        let picked = |dir: &Path| run(dir, &[]).1.trim_end_matches('|').strip_prefix(&format!("{}/cli/", base.display())).unwrap().to_string();
+        let outside = add(&work, free.parent().unwrap().join("wt"));
+        assert_eq!(picked(&outside), "id-kunde/gh");
+        assert_eq!(picked(&outside.join("sub")), "id-kunde/gh");
+        assert_eq!(picked(&add(&work, privat.join("wt"))), "id-kunde/gh", "in another folder");
+        assert_eq!(picked(&add(&free, kunde.join("wt"))), "id-kunde/gh", "main repo in no folder: by path");
+        assert_eq!((picked(&work), picked(&privat), picked(&free)), ("id-kunde/gh".into(), "id-privat/gh".into(), "none/gh".into()));
+        // A folder of its own inside a plain repo keeps going by path.
+        fs::create_dir_all(work.join("sub")).unwrap();
+        fs::write(base.join("folders.tsv"), format!("{0}/repo/sub/\tid-sub\n{0}/\tid-kunde\n", kunde.display())).unwrap();
+        assert_eq!((picked(&work.join("sub")), picked(&work)), ("id-sub/gh".into(), "id-kunde/gh".into()));
     }
 
     /// gh gets the folder's own token from hanko's keychain entry: GH_TOKEN for

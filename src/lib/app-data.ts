@@ -89,11 +89,8 @@ export function useAppData() {
     setRefreshing(false);
   }, [reload, reloadAuth, reloadOverview, reloadGlobals, reloadWrapper]);
 
-  /**
-   * After a profile was saved, applied, adopted or deleted. Both lists are committed in the
-   * same render, so a just-adopted rule never shows as a card and a profile at the same time.
-   */
-  const reloadProfiles = useCallback(async () => {
+  /** Both lists, committed in the same render. */
+  const loadProfiles = useCallback(async () => {
     const [list, ov] = await Promise.allSettled([api.listProfiles(), api.gitOverview()]);
     if (list.status === "fulfilled") {
       setProfiles(list.value);
@@ -112,9 +109,35 @@ export function useAppData() {
     }
   }, [reloadAuth]);
 
+  /** mate companions follow the folders; says so if something changed. */
+  const syncCompanions = useCallback(async () => {
+    try {
+      const r = await api.syncCompanions();
+      for (const c of r.assigned) toast.success(`mate-Companion gehört jetzt zu „${c.folder}“`, { description: `${c.path}\nAufheben: hanko unlink ${c.path}` });
+      for (const c of r.released)
+        toast.warning("mate-Companion passt zu mehreren Ordnern", {
+          description: `${c.path} nutzt wieder deine Standard-Identität. Zuordnen: hanko link <ordner> ${c.path} (${c.candidates.join(", ")})`,
+        });
+      for (const c of r.failed) toast.warning("mate-Companion nicht zugeordnet", { description: `${c.path}: ${c.error}` });
+      if (r.assigned.length + r.released.length > 0) await loadProfiles();
+    } catch (e) {
+      toast.warning("mate-Companions nicht geprüft", { description: errorText(e) });
+    }
+  }, [loadProfiles]);
+
+  /**
+   * After a profile was saved, applied, adopted or deleted. Both lists are committed in the
+   * same render, so a just-adopted rule never shows as a card and a profile at the same time.
+   */
+  const reloadProfiles = useCallback(async () => {
+    await loadProfiles();
+    void syncCompanions();
+  }, [loadProfiles, syncCompanions]);
+
   useEffect(() => {
     reloadAll();
-  }, [reloadAll]);
+    syncCompanions();
+  }, [reloadAll, syncCompanions]);
 
   const updateAuth = useCallback((profileId: string, s: AuthStatus) => {
     authRun.current[profileId] = (authRun.current[profileId] ?? 0) + 1;

@@ -96,7 +96,7 @@ fn ssh_keys(g: &GitConfigPaths, profiles: &[Profile]) -> Vec<String> {
 
 /// Everything hanko itself creates in its data folder (plus write_atomic's
 /// temp files and Finder's `.DS_Store`).
-const OWN_ENTRIES: &[&str] = &["profiles.json", "folders.tsv", ".lock", instance::LOCK, instance::SOCKET, "known_hosts", "bin", "cli", ".DS_Store"];
+const OWN_ENTRIES: &[&str] = &["profiles.json", "folders.tsv", ".lock", instance::LOCK, instance::SOCKET, "known_hosts", crate::companions::STATE, "bin", "cli", ".DS_Store"];
 
 fn is_own_entry(name: &str) -> bool {
     OWN_ENTRIES.contains(&name)
@@ -279,6 +279,7 @@ mod tests {
             forge: None,
             forge_host: None,
             config_file: config_file.map(Into::into),
+            linked: vec![],
         }
     }
 

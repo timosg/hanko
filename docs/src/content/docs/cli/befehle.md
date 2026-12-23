@@ -17,6 +17,7 @@ hanko check firma                       # Commits, SSH und Anmeldung wirklich pr
 hanko edit firma --email neu@firma.de   # ändern; ein aktiver Ordner bleibt aktiv
 hanko rules                             # alle Regeln in ~/.gitconfig
 hanko adopt ~/code/kunde                # eine von Hand eingerichtete Regel übernehmen
+hanko link firma ~/.mate/companions/x   # weiterer Ordner mit derselben Identität und Anmeldung
 hanko global set --name "Max Muster" --email max@privat.de
 hanko shell install                     # glab/gh pro Ordner im Terminal
 hanko app                               # die Oberfläche in einem Fenster öffnen
@@ -93,6 +94,17 @@ Die Regel eines Ordners in `~/.gitconfig` schreiben (für Ordner, die mit `--no-
 Einen Ordner aus hanko entfernen: Regel und Identitätsdatei verschwinden, glab/gh wird für den Ordner abgemeldet. SSH-Schlüssel bleiben.
 Bei einem übernommenen Ordner kommt deine eigene Regel zurück.
 `-y`/`--yes` fragt nicht nach.
+
+### `hanko link [<ordner> <pfad>]`
+
+Einem weiteren Ordner dieselbe Identität und Anmeldung geben, egal wo er liegt. Ohne Angaben zeigt der Befehl alle mate-Companions
+und ihren Ordner und ändert nichts. Eindeutige Companions ordnet hanko von selbst zu. Gehört
+`<pfad>` schon zu einem anderen Ordner, wechselt er. Siehe [Worktrees und Companions](../../konzepte/worktrees-companions/).
+
+### `hanko unlink <pfad>`
+
+Diese Zuordnung aufheben, auch eine automatische. Einen Companion ordnet hanko danach nicht mehr von selbst zu, auch wenn er noch keinen
+Ordner hatte. Auf der Festplatte ändert sich nichts.
 
 ## Anmeldung und Schlüssel
 

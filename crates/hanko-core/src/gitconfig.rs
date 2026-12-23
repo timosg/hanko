@@ -624,6 +624,7 @@ mod tests {
             forge: None,
             forge_host: None,
             config_file: None,
+            linked: vec![],
         };
         let s = render_profile_config(&p);
         assert!(s.contains("\tname = \"Max \\\"M\\\" Muster\"\n"));
@@ -642,6 +643,7 @@ mod tests {
             forge: None,
             forge_host: None,
             config_file: config_file.map(str::to_string),
+            linked: vec![],
         }
     }
 
