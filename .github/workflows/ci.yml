@@ -33,8 +33,9 @@ jobs:
       # Before cargo: the app embeds dist/.
       - run: bun run build
       - run: cargo test --workspace --locked
-      # Fails if something in the binary has no licence text, before a release does.
+      # Fails if something in the binary has no licence text, before a release does. The crates depend on the target.
       - run: bun scripts/licenses.ts aarch64-apple-darwin > /dev/null
+      - run: bun scripts/licenses.ts x86_64-apple-darwin > /dev/null
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   audit:

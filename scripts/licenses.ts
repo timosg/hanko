@@ -1,8 +1,9 @@
 // Prints the licences of everything built into the hanko binary (crates, npm packages, fonts):
 //   bun scripts/licenses.ts <target> > THIRD-PARTY-LICENSES.txt
-// Fails if a package has no licence text, so a release never ships without one.
+// Fails if a package does not come with the texts its licence asks for, so a release never ships without one.
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { build } from "vite";
 
 type Pkg = { name: string; version: string; license: string; url: string; texts: string[] };
 
@@ -16,17 +17,74 @@ const run = (...cmd: string[]) => {
   return r.stdout.toString();
 };
 
+// Also in subfolders: regex-syntax has the licence of its Unicode tables next to them.
 const textsIn = (dir: string) =>
-  readdirSync(dir, { withFileTypes: true })
-    .filter((f) => f.isFile() && /^(licen[sc]e|copying|copyright|notice|unlicense)/i.test(f.name))
-    .map((f) => readFileSync(join(dir, f.name), "utf8").replace(/\r\n/g, "\n").trim())
+  readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((f) => f.isFile() && !/(^|\/)node_modules(\/|$)/.test(f.parentPath.slice(dir.length)))
+    .filter((f) => /^(licen[sc]e|copying|copyright|notice|unlicense)/i.test(f.name) || /^licen[sc]es$/i.test(basename(f.parentPath)))
+    // Code can have such a name too, e.g. objc2-foundation/src/copying.rs.
+    .filter((f) => !/\.(rs|c|h|m|[cm]?[jt]sx?|map|json|toml|py|sh|html|css|svg|png)$/i.test(f.name))
+    .map((f) => readFileSync(join(f.parentPath, f.name), "utf8").replace(/\r\n/g, "\n").trim())
     .filter(Boolean)
     .sort();
 
-// Some crates name their licence but do not include the text.
-const mit = (who: string) => `MIT License
+// How to recognise the text of a licence. A COPYRIGHT file that only points to one does not count.
+const known: Record<string, RegExp> = {
+  "0BSD": /Permission to use, copy, modify, and\/or distribute this software/i,
+  "Apache-2.0": /Apache License,? Version 2\.0, January 2004/i,
+  "BSD-2-Clause": /Redistribution and use in source and binary forms/i,
+  "BSD-3-Clause": /Redistribution and use in source and binary forms.*Neither the name/i,
+  "BSL-1.0": /Boost Software License - Version 1\.0/i,
+  "CC0-1.0": /CC0 1\.0 Universal/i,
+  ISC: /Permission to use, copy, modify, and(\/or)? distribute this software/i,
+  MIT: /Permission is hereby granted, free of charge, to any person obtaining a copy/i,
+  "MIT-0": /Permission is hereby granted, free of charge, to any person obtaining a copy/i,
+  "MPL-2.0": /Mozilla Public License,? Version 2\.0.*1\. Definitions/i,
+  "OFL-1.1": /SIL OPEN FONT LICENSE Version 1\.1.*PERMISSION & CONDITIONS/i,
+  "Unicode-3.0": /UNICODE LICENSE V3.*Permission is hereby granted/i,
+  Unlicense: /This is free and unencumbered software released into the public domain/i,
+  Zlib: /This software is provided ['"‘]as-is['"’], without any express or implied warranty/i,
+};
 
-Copyright (c) ${who}
+// Whether the texts satisfy an SPDX expression: one side of an OR (old: "/"), both sides of an AND.
+function covers(license: string, texts: string[]): boolean {
+  const all = texts.map((t) => t.replace(/\s+/g, " "));
+  const tokens = license.match(/[()/]|[^\s()/]+/g) ?? [];
+  const atom = (): boolean => {
+    const t = tokens.shift();
+    if (t === "(") {
+      const ok = or();
+      if (tokens.shift() !== ")") throw new Error(`cannot read the licence "${license}"`);
+      return ok;
+    }
+    if (tokens[0] === "WITH") tokens.splice(0, 2);
+    const text = known[t ?? ""];
+    return !!text && all.some((a) => text.test(a));
+  };
+  const and = () => {
+    let ok = atom();
+    while (tokens[0] === "AND") {
+      tokens.shift();
+      ok = atom() && ok;
+    }
+    return ok;
+  };
+  const or = (): boolean => {
+    let ok = and();
+    while (tokens[0] === "OR" || tokens[0] === "/") {
+      tokens.shift();
+      ok = and() || ok;
+    }
+    return ok;
+  };
+  const ok = or();
+  if (tokens.length) throw new Error(`cannot read the licence "${license}"`);
+  return ok;
+}
+
+const mit = (notice: string) => `MIT License
+
+${notice}
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -46,42 +104,35 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`;
 
-const bsd3 = (who: string) => `Copyright (c) ${who}
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its contributors
-   may be used to endorse or promote products derived from this software
-   without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.`;
+// Crates that name their licence but do not include the text, checked by hand in their repositories.
+// A crate that is not in here fails the run: look up its licence there and never guess the copyright holder.
+const objc2 = [mit("(https://github.com/madsmtm/objc2 names no copyright holder.)")];
+const upstream: Record<string, string[] | { sameAs: string }> = {
+  // Same repository, https://github.com/dropbox/rust-alloc-no-stdlib, with one LICENSE for both.
+  "alloc-stdlib": { sameAs: "alloc-no-stdlib" },
+  block2: objc2,
+  dispatch2: objc2,
+  objc2,
+  "objc2-app-kit": objc2,
+  "objc2-core-foundation": objc2,
+  "objc2-encode": objc2,
+  "objc2-exception-helper": objc2,
+  "objc2-foundation": objc2,
+  "objc2-quartz-core": objc2,
+  "objc2-uniform-type-identifiers": objc2,
+  "objc2-web-kit": objc2,
+};
 
 function crates(): Pkg[] {
   const used = new Set(
-    run("cargo", "tree", "--package", "hanko", "--locked", "-e", "normal", "--target", target, "--prefix", "none", "-f", "{p}")
+    // Proc macros only run during the build.
+    run("cargo", "tree", "--package", "hanko", "--locked", "-e", "normal,no-proc-macro", "--target", target, "--prefix", "none", "-f", "{p}")
       .split("\n")
       .map((l) => l.split(" ").slice(0, 2).join(" "))
       .filter(Boolean),
   );
   const all: any[] = JSON.parse(run("cargo", "metadata", "--format-version", "1", "--locked")).packages;
-  const list = all
+  const list: Pkg[] = all
     .filter((p) => p.source && used.has(`${p.name} v${p.version}`))
     .map((p) => ({
       name: p.name,
@@ -90,67 +141,129 @@ function crates(): Pkg[] {
       // Also where to get the source, as the MPL asks for.
       url: `https://crates.io/crates/${p.name}/${p.version}`,
       texts: textsIn(dirname(p.manifest_path)),
-      who: p.authors.length ? p.authors.join(", ") : `the ${p.name} authors`,
     }));
-  const mpl = list.flatMap((p) => p.texts).find((t) => t.startsWith("Mozilla Public License Version 2.0"));
-  return list.map(({ who, ...p }) => {
-    if (p.texts.length) return p;
-    if (/\bMIT\b/.test(p.license)) return { ...p, texts: [mit(who)] };
-    if (p.license === "BSD-3-Clause") return { ...p, texts: [bsd3(who)] };
-    if (p.license === "MPL-2.0" && mpl) return { ...p, texts: [mpl] };
-    return p;
+  return list.map((p) => {
+    const u = upstream[p.name];
+    if (!u || covers(p.license, p.texts)) return p;
+    const more = Array.isArray(u) ? u : list.filter((q) => q.name === u.sameAs).flatMap((q) => q.texts);
+    return { ...p, texts: [...new Set([...p.texts, ...more])] };
   });
 }
 
-function npm(): Pkg[] {
+// The packages whose code, styles or fonts Vite puts into the app, whatever section of package.json they are in.
+async function npm(): Promise<Pkg[]> {
   const found = new Map<string, Pkg>();
-  const find = (name: string, from: string): string | undefined => {
+  const find = (name: string, from: string): string => {
     for (let dir = from; ; dir = dirname(dir)) {
       const p = join(dir, "node_modules", name);
       if (existsSync(join(p, "package.json"))) return realpathSync(p);
-      if (dir === dirname(dir)) return undefined;
+      if (dir === dirname(dir)) throw new Error(`${name} is not installed`);
     }
   };
-  const visit = (name: string, from: string, optional = false) => {
-    const dir = find(name, from);
-    if (!dir) {
-      if (optional) return;
-      throw new Error(`${name} is not installed`);
-    }
+  const add = (dir: string) => {
     if (found.has(dir)) return;
     const p = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
     found.set(dir, { name: p.name, version: p.version, license: p.license ?? "", url: `https://www.npmjs.com/package/${p.name}/v/${p.version}`, texts: textsIn(dir) });
-    for (const d of Object.keys(p.dependencies ?? {})) visit(d, dir, d in (p.optionalDependencies ?? {}));
   };
-  const own = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  // The Vite plugin only runs during the build.
-  for (const d of Object.keys(own.dependencies)) if (d !== "@tailwindcss/vite") visit(d, root);
-  // src/components/ui is based on its components; its own dependencies are not in the app.
-  const shadcn = find("shadcn", root)!;
-  const p = JSON.parse(readFileSync(join(shadcn, "package.json"), "utf8"));
-  const texts = textsIn(shadcn);
-  found.set(shadcn, { name: "shadcn/ui", version: p.version, license: "MIT", url: "https://github.com/shadcn-ui/ui", texts: texts.length ? texts : [mit("2023 shadcn")] });
+  const vite = find("vite", root);
+  const addFile = (id: string) => {
+    const inPackage = id.match(/^\0?(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//);
+    if (inPackage) return add(realpathSync(inPackage[1]));
+    // Helpers that the bundler adds, e.g. "\0rolldown/runtime.js".
+    const helper = id.match(/^\0([^/]+)\//);
+    if (helper) return add(find(helper[1], vite));
+    if (!id.startsWith(`${root}/`)) throw new Error(`where does ${JSON.stringify(id)} in the bundle come from?`);
+  };
+  // Tailwind resolves the imports in our CSS itself, so they are not modules of the bundle.
+  const addStyles = (css: string) => {
+    for (const [, name] of css.matchAll(/^\s*@(?:import|plugin)\s+(?:url\()?["']((?:@[^/"']+\/)?[^./"'][^/"']*)/gm)) {
+      // src/components/ui is based on its components as well; its dependencies are not in the app.
+      if (name === "shadcn") {
+        const dir = find(name, root);
+        const texts = textsIn(dir);
+        const { version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+        found.set(dir, { name: "shadcn/ui", version, license: "MIT", url: "https://github.com/shadcn-ui/ui", texts: texts.length ? texts : [mit("Copyright (c) 2023 shadcn")] });
+      } else add(find(name, root));
+    }
+  };
+  await build({
+    root,
+    logLevel: "error",
+    build: { write: false },
+    plugins: [
+      {
+        name: "licenses",
+        enforce: "pre",
+        // From disk: Tailwind's plugin may have replaced the imports in the code already.
+        transform(_, id) {
+          const file = id.replace(/\?.*/, "");
+          if (file.endsWith(".css") && existsSync(file)) addStyles(readFileSync(file, "utf8"));
+        },
+        generateBundle(_, bundle) {
+          for (const f of Object.values(bundle)) {
+            if (f.type === "chunk") for (const [id, m] of Object.entries(f.modules)) m.renderedLength && addFile(id);
+            else for (const name of f.originalFileNames) addFile(join(root, name));
+          }
+        },
+      },
+    ],
+  });
+  // Without them, the two ways above to find packages no longer work.
+  for (const name of ["react", "tailwindcss"]) if (!found.has(find(name, root))) throw new Error(`${name} not found in the bundle`);
   return [...found.values()];
 }
 
-const std: Pkg = {
-  name: "Rust standard library",
-  version: run("rustc", "--version").split(" ")[1],
-  license: "MIT OR Apache-2.0",
-  url: "https://github.com/rust-lang/rust",
-  texts: [mit("The Rust Project Contributors")],
-};
+// The standard library contains other crates and Unicode data. The toolchain has a list of them with
+// their notices, for all platforms.
+function rust(): { std: Pkg; parts: Pkg[] } {
+  const doc = join(run("rustc", "--print", "sysroot").trim(), "share/doc/rust");
+  const file = join(doc, "COPYRIGHT-library.html");
+  if (!existsSync(file)) throw new Error(`${file} is missing, use a Rust toolchain from rustup`);
+  const html = readFileSync(file, "utf8");
+  const plain = (h: string) =>
+    h
+      .replace(/<[^>]*>/g, "")
+      .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, "&");
+  const [inTree, outOfTree] = html.split('<h2 id="out-of-tree-dependencies">');
+  const parts = (outOfTree ?? "").split("<h3>").slice(1).map((h): Pkg => {
+    const [, name, version] = plain(h.slice(0, h.indexOf("</h3>"))).match(/([\w-]+?)-(\d+\.\d+\.\d.*)$/) ?? [];
+    if (!name) throw new Error(`cannot read ${file}`);
+    const texts = [...h.matchAll(/<pre>([\s\S]*?)<\/pre>/g)].map((m) => plain(m[1]).trim()).filter(Boolean);
+    return { name, version: `${version} (in the Rust standard library)`, license: "", url: "", texts };
+  });
+  const ids = new Set([...inTree.matchAll(/<b>License:<\/b>([^<]*)/g)].flatMap((m) => m[1].match(/[\w.-]+/g) ?? []).filter((id) => !/^(AND|OR|WITH)$/.test(id)));
+  if (!parts.length || !ids.size) throw new Error(`cannot read ${file}`);
+  const overview = plain(html.slice(html.indexOf("<body>")).replace(/<details>[\s\S]*?<\/details>/g, "").replace(/<b>Notices:<\/b>/g, ""))
+    .split("\n")
+    .map((l) => l.trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const std = {
+    name: "Rust standard library",
+    version: run("rustc", "--version").split(" ")[1],
+    license: "(MIT OR Apache-2.0) AND Unicode-3.0",
+    url: "https://github.com/rust-lang/rust",
+    texts: [overview, ...[...ids].map((id) => readFileSync(join(doc, "licenses", `${id}.txt`), "utf8").trim())],
+  };
+  return { std, parts };
+}
 
-const pkgs = [std, ...crates(), ...npm()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-const missing = pkgs.filter((p) => !p.texts.length);
+const { std, parts } = rust();
+const pkgs = [std, ...crates(), ...(await npm())].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+const missing = pkgs.filter((p) => !covers(p.license, p.texts));
 if (missing.length) {
-  console.error(`No licence text: ${missing.map((p) => `${p.name} ${p.version} (${p.license})`).join(", ")}`);
+  console.error(`No text for the licence, or a licence this script does not know: ${missing.map((p) => `${p.name} ${p.version} (${p.license})`).join(", ")}`);
   process.exit(1);
 }
 
 // Same text, one copy.
 const byText = new Map<string, Pkg[]>();
-for (const p of pkgs) for (const t of p.texts) byText.set(t, [...(byText.get(t) ?? []), p]);
+for (const p of [...pkgs, ...parts]) for (const t of new Set(p.texts)) byText.set(t, [...(byText.get(t) ?? []), p]);
 
 const line = "=".repeat(80);
 const out = ["hanko contains the following third-party software.", "The licence texts follow below the list.", ""];
