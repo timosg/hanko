@@ -5,6 +5,8 @@ sidebar:
   order: 1
 ---
 
+`hanko app` öffnet die Oberfläche in einem eigenen Fenster.
+
 Der Hauptbildschirm zeigt eine Zeile pro Ordner, darunter, was überall sonst gilt.
 
 ## Eine Zeile pro Ordner

@@ -11,6 +11,7 @@
     "allow-save-profile",
     "allow-delete-profile",
     "allow-apply-git-config",
+    "allow-sync-companions",
     "allow-list-ssh-keys",
     "allow-ssh-key-exists",
     "allow-generate-ssh-key",

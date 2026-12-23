@@ -1,13 +1,13 @@
 # hanko 判子
 
-> **English:** hanko is a macOS app and CLI that sets your Git identity, SSH key and `gh`/`glab` login per folder, so work and
+> **English:** hanko is a macOS command-line tool with a window (`hanko app`) that sets your Git identity, SSH key and `gh`/`glab` login per folder, so work and
 > private repositories never mix. Tokens stay in the macOS keychain. The interface and the documentation are in German.
 
 Ein Hanko ist der japanische Namensstempel, mit dem man Dokumente als „von mir“ kennzeichnet.
 hanko tut das für Git: Es legt pro Ordner fest, mit welchem Namen, welcher E-Mail, welchem SSH-Key und
-welchem GitLab/GitHub-Konto du arbeitest. Es gibt hanko als **Befehl im Terminal** (`hanko`) und als **macOS-App**
-(Tauri v2 + React + TypeScript). Beide laufen auf demselben Rust-Kern und denselben Daten: Was du im Terminal
-einrichtest, steht in der App, und umgekehrt.
+welchem GitLab/GitHub-Konto du arbeitest. hanko ist **ein Programm für das Terminal** (`hanko`), und `hanko app` öffnet
+dazu eine **Oberfläche im eigenen Fenster** (Tauri v2 + React + TypeScript). Beide laufen auf demselben Rust-Kern und
+denselben Daten: Was du im Terminal einrichtest, steht im Fenster, und umgekehrt.
 
 - **Git-Identität** per `includeIf "gitdir:<ordner>/"` in `~/.gitconfig` → `~/.gitconfig-<profil>`
 - **SSH-Key** pro Profil (`core.sshCommand = ssh -i <key> -o IdentitiesOnly=yes`)
@@ -40,38 +40,71 @@ hanko check firma                       # Commits, SSH und Anmeldung wirklich pr
 hanko edit firma --email neu@firma.de   # ändern; ein aktiver Ordner bleibt aktiv
 hanko rules                             # alle Regeln in ~/.gitconfig, auch die von Hand eingerichteten
 hanko adopt ~/code/kunde                # eine von Hand eingerichtete Regel übernehmen
+hanko link firma ~/.mate/companions/x   # weiterer Ordner mit derselben Identität und Anmeldung (ohne Angaben: Companions zeigen)
 hanko global set --name "Max Muster" --email max@privat.de
 hanko shell install                     # glab/gh pro Ordner im Terminal (und `hanko` im PATH)
-hanko app                               # die Desktop-App öffnen
+hanko app                               # die Oberfläche in einem Fenster öffnen
 hanko --help                            # alle Befehle; --json für maschinenlesbare Ausgabe
 ```
 
-**So kommt `hanko` ins Terminal**, eins von beiden:
+`hanko app` gibt das Terminal sofort wieder frei; das Fenster bleibt offen, auch wenn du das Terminal schließt. Ist schon
+eines offen, kommt es nach vorn. Startet es nicht, zeigt `hanko app --foreground` den Grund.
 
-- **Mit der App:** In der App „Einrichten“ (glab und gh pro Ordner) bestätigen, oder `hanko shell install`. Das
-  verlinkt `gh`, `glab` und `hanko` aus `~/Library/Application Support/io.github.timosg.hanko/bin` in `~/.local/bin`;
-  dort liegt `hanko` als Link auf die App-Binary (`hanko.app/Contents/MacOS/hanko`). Die App frischt den Link
-  bei jedem Start auf. Die App-Binary ist beides: ohne Argumente öffnet sie das Fenster, mit Argumenten ist sie die CLI.
-- **Ohne App:** `cargo install --path crates/hanko-cli` installiert nur den Befehl nach `~/.cargo/bin/hanko`.
+## Installieren
 
-## Bauen und installieren
+hanko ist eine einzelne Datei ohne `.app` und ohne Installer.
+
+**Mit Homebrew** (ab dem ersten Release, siehe *Veröffentlichen*):
+
+```sh
+brew install timosg/tap/hanko
+```
+
+**Aus dem Quellcode** (braucht [Rust](https://rustup.rs), [Bun](https://bun.sh) und die Xcode Command Line Tools):
 
 ```sh
 bun install
-bun run tauri build                     # → target/release/bundle/macos/hanko.app und dmg/hanko_<version>_<arch>.dmg
-cp -R target/release/bundle/macos/hanko.app /Applications/
+bun run tauri build                     # → target/release/hanko
+mkdir -p ~/.local/bin && install -m 755 target/release/hanko ~/.local/bin/hanko
 ```
 
-Die App ist nicht mit einer Developer-ID signiert: auf dem eigenen Mac startet sie normal, auf anderen Macs
-blockiert macOS den ersten Start. Dann unter *Systemeinstellungen → Datenschutz & Sicherheit* auf „Dennoch öffnen“ klicken.
+`~/.local/bin` muss im `PATH` stehen. Nur die CLI, ohne Fenster und ohne Bun: `cargo install --path crates/hanko-cli`.
+
+Danach bringt `hanko shell install` (oder „Einrichten“ im Fenster) die Anmeldung pro Ordner für `gh` und `glab` ins Terminal.
+
+hanko ist nicht mit einer Developer-ID signiert. Bei Homebrew und beim eigenen Build stört das nicht. Lädst du das Archiv
+dagegen mit dem Browser herunter, blockiert macOS den Start; prüfe zuerst mit
+`gh attestation verify hanko-*.tar.gz --repo timosg/hanko`, dass es aus dem Release-Workflow dieses Repos stammt. Danach
+gibt `xattr -d com.apple.quarantine hanko` die Datei frei.
+
+## Veröffentlichen
+
+Einmalig:
+
+1. Das Repo `timosg/hanko` öffentlich machen: Homebrew lädt die Archive ohne Anmeldung.
+2. Ein öffentliches Repo `timosg/homebrew-tap` anlegen, mit mindestens einem Commit (z. B. einer README).
+3. Optional, damit die Formula von selbst dorthin kommt: Schlüsselpaar mit `ssh-keygen -t ed25519 -N "" -f tap_key` erzeugen,
+   `tap_key.pub` im Tap-Repo als *Deploy key* mit Schreibrecht eintragen, in `timosg/hanko` unter
+   *Settings → Environments* das Environment `homebrew-tap` anlegen, dich als *Required reviewer* eintragen, nur Tags `v*`
+   zulassen und dort den Inhalt von `tap_key` als Secret `TAP_DEPLOY_KEY` speichern (nicht als Repo-Secret: das bekäme
+   jeder Workflow ohne Freigabe). Ohne Secret `hanko.rb` aus dem Release von Hand nach `Formula/` im Tap kopieren.
+
+Pro Version: `version` in `Cargo.toml`, `package.json` und `src-tauri/tauri.conf.json` erhöhen, committen, dann
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+`.github/workflows/release.yml` testet, prüft die Abhängigkeiten auf bekannte Lücken, baut für Apple Silicon und Intel und legt
+das Release mit Archiven, Herkunftsnachweis und Formula an. Meldet das Audit eine Lücke, entsteht kein Release.
 
 ## Entwicklung
 
 ```sh
 bun install
-bun run tauri dev               # App starten
+bun run app                     # Fenster aus dem Quellcode starten (mit Hot Reload)
 bun run dev                     # UI-Vorschau im Browser mit Testdaten (mockIPC, nur dev)
-bun run tauri build             # .app/.dmg bauen
+bun run tauri build             # → target/release/hanko, CLI und Fenster in einer Datei
 cargo run -p hanko-cli -- status  # CLI aus dem Quellcode
 cargo test --workspace          # Rust-Tests (inkl. echtem git gegen temporäres HOME)
 # Netzwerk- und Schlüsselbund-Tests, die ungültige Tokens abweisen (je ein eigener Prozess):
@@ -84,13 +117,14 @@ HOME=$(mktemp -d) HANKO_DATA_DIR=/tmp/hanko-test cargo run -p hanko-cli -- add ~
 ## Aufbau
 
 Ein Cargo-Workspace mit drei Crates: `crates/hanko-core` (alles, was hanko tut, ohne Oberfläche),
-`crates/hanko-cli` (der Befehl `hanko`) und `src-tauri` (die App). Die Build-Ausgabe liegt in `target/` im Projektordner.
+`crates/hanko-cli` (der Befehl `hanko`) und `src-tauri` (das Fenster, dazu die CLI: das ausgelieferte Programm). Die Build-Ausgabe liegt in `target/` im Projektordner.
 
 | Datei | Inhalt |
 |---|---|
 | `crates/hanko-core/src/hanko.rs` | `Hanko`: jede Operation von CLI und App (Ordner speichern, aktivieren, entfernen, übernehmen, anmelden, prüfen, Wrapper, Deinstallation). Schreibzugriffe laufen unter einer Sperre auf `<Datenordner>/.lock`, damit App und CLI nie gleichzeitig schreiben. |
 | `crates/hanko-cli/src/lib.rs` | Der Befehl `hanko` (clap): Ausgabe als Text oder `--json` |
-| `src-tauri/src/main.rs` | Eine Binary, zwei Gesichter: mit Argumenten CLI, sonst Fenster |
+| `src-tauri/src/main.rs` | Das ausgelieferte `hanko`: die CLI, mit dem Fenster hinter `hanko app` |
+| `scripts/` | `package.sh` baut und packt ein Release, `formula.sh` schreibt die Homebrew-Formula |
 | `src-tauri/src/lib.rs` | Tauri-Commands, jeweils ein Aufruf in `Hanko` (`list_profiles`, `save_profile`, `delete_profile`, `apply_git_config`, `auth_status`, `auth_login`, `auth_logout`, `run_checks`, `git_overview`, `adopt_rule`, `set_global_identity`, `global_logins`, `global_logout`, `wrapper_*`, `uninstall_*`, dazu `list_ssh_keys`, `generate_ssh_key`, `copy_public_key`, `open_token_page`). Bei den `auth_*`-Commands wählt der Parameter `forge` zwischen `gitlab` und `github`. |
 | `crates/hanko-core/src/forge.rs` | Gemeinsames Modell (`Forge`, `AuthStatus`, …), Dispatch, Token-Handling |
 | `crates/hanko-core/src/gh.rs` | gh status (JSON)/login/logout/switch |
@@ -108,7 +142,9 @@ Ein Cargo-Workspace mit drei Crates: `crates/hanko-core` (alles, was hanko tut, 
 | `src/ProfileDetail.tsx` | Ein Ordner im Sheet: Status mit Aktionen (Aktivieren, Schlüssel erzeugen, Anmelden, Prüfen), Einstellungen, Details |
 | `src/pages/` | Ordner (Hauptbildschirm) und Technische Details (`~/.gitconfig`-Regeln) |
 | `src/components/wrapper-setup.tsx` | glab/gh-Wrapper einrichten und entfernen |
+| `crates/hanko-core/src/instance.rs` | Nur ein Fenster pro Datenordner: Sperre `app.lock`, ein zweiter Start holt es über `app.sock` nach vorn |
 | `crates/hanko-core/src/uninstall.rs` | „hanko vollständig entfernen“: Vorschau und Rückbau |
+| `crates/hanko-core/src/companions.rs` | `hanko link`/`unlink` und die automatische Zuordnung von mate-Companions |
 | `crates/hanko-core/src/cliscope.rs` | glab/gh pro Ordner: Config-Ordner, `folders.tsv`, Wrapper-Skripte, Links in `~/.local/bin` |
 | `src/components/token-form.tsx` | Token-Eingabe: der Wert bleibt nur im Eingabefeld und wird beim Absenden sofort geleert |
 | `src/dev-mock.ts` | Testdaten für die Browser-Vorschau (nicht im Produktions-Bundle) |
@@ -140,7 +176,14 @@ Schreiben ersetzt es sie durch die neuen Namen. Von selbst schreibt hanko dafür
 - **Neue SSH-Keys** sind ed25519, liegen in `~/.ssh/` und haben keine Passphrase, weil sich eine Passphrase nicht sicher nicht-interaktiv übergeben lässt. Vorhandene Keys überschreibt die App nie.
   App und CLI zeigen nach dem Erzeugen, wie man nachträglich eine Passphrase setzt und sie im Schlüsselbund ablegt:
   `ssh-keygen -p -f <key>`, `ssh-add --apple-use-keychain <key>` und `UseKeychain yes` in `~/.ssh/config`.
-- **Check:** Als Test-Repo dient der Ordner selbst oder sein erstes Unterverzeichnis mit `.git`. Geprüft werden
+- **Worktrees:** Es gilt der Ordner des Haupt-Repos, egal wo der Worktree liegt: für Git von selbst (`gitdir:`), für glab/gh über
+  `git rev-parse --absolute-git-dir` im Startskript. Liegt das Haupt-Repo in keinem Ordner, zählt der aktuelle Pfad.
+- **mate-Companions** aus `~/.mate/config.yaml` ordnet hanko automatisch zu, wenn genau ein aktiver Ordner passt: der, dessen Repos überwiegend
+  denselben Git-Server nutzen (`origin`). Das geschieht beim App-Start, bei `hanko` (ohne `--json`) und nach dem Einrichten oder Ändern eines
+  Ordners. Eigene Regeln, mit `hanko unlink` herausgenommene und mehrdeutige Companions bleiben unberührt. Ändern sich die Ordner, prüft hanko nur
+  seine eigenen Zuordnungen neu; welche das sind, steht in `companions.json`. Jeder weitere Ordner bekommt eine eigene Regel im Block mit
+  derselben Identitätsdatei.
+- **Check:** Als Test-Repo dient der Ordner selbst oder sein erstes Unterverzeichnis mit `.git` (Haupt-Repos vor Worktrees). Geprüft werden
   `git config user.email`, `ssh -T git@<host>` mit dem Profil-Key (`BatchMode`, `StrictHostKeyChecking=yes`) und `glab auth status` bzw. `gh auth status`.
 
 ## Datenmodell
@@ -153,6 +196,7 @@ type Profile = {
   forge?: "gitlab" | "github";
   forgeHost?: string;   // bei GitHub ohne Angabe: github.com
   configFile?: string;  // übernommene Datei; sonst ~/.gitconfig-<name>
+  linked?: string[];    // weitere Ordner, über `hanko link` oder automatisch (mate-Companions)
 };
 ```
 Profile im alten Format mit `gitlabHost` werden beim Laden automatisch übernommen (`forge: "gitlab"`).
@@ -188,7 +232,7 @@ verändert, auch die globale Anmeldung nicht. Bei GitHub-Classic-Tokens prüft h
 
 - Jeder Ordner hat eigene glab/gh-Konfigurationsordner unter `~/Library/Application Support/io.github.timosg.hanko/cli/<profil-id>/{gh,glab}`
   (`GH_CONFIG_DIR`/`GLAB_CONFIG_DIR`). Darin stehen keine Tokens; die liegen weiter im macOS-Schlüsselbund.
-- Startskripte `…/io.github.timosg.hanko/bin/{gh,glab}` suchen den aktuellen Ordner (`pwd -P`) in `folders.tsv` (spezifischster zuerst), setzen
+- Startskripte `…/io.github.timosg.hanko/bin/{gh,glab}` suchen den aktuellen Ordner (`pwd -P`, in Worktrees das Haupt-Repo) in `folders.tsv` (spezifischster zuerst), setzen
   den passenden Config-Ordner und starten das echte Programm. Außerhalb aller Ordner zeigen sie auf einen leeren Ordner (`cli/none`),
   also keine Anmeldung, und lehnen `auth login` ab (bei gh auch `auth token` und `auth git-credential`, die sonst das Token einer
   noch vorhandenen globalen Anmeldung aus dem Schlüsselbund holen).
@@ -220,7 +264,7 @@ selbst eingerichtete Ordner bekommen ihre Regel zurück, der hanko-Block in `~/.
 verschwinden (ein Schreibvorgang mit Sicherung; schlägt er fehl, passiert nichts weiter), die glab/gh-Anmeldungen der Ordner
 werden abgemeldet, Links in `~/.local/bin`, Startskripte und Blöcke in Shell-Dateien entfernt, zuletzt `~/Library/Application Support/io.github.timosg.hanko/`
 gelöscht. Gelöscht wird dieser Ordner nur, wenn er nachweislich hanko gehört:
- kein Symlink, nicht `$HOME` oder darüber und nur hankos eigene Einträge (`profiles.json`, `folders.tsv`, `known_hosts`, `.lock`, `bin/`, `cli/`).
+ kein Symlink, nicht `$HOME` oder darüber und nur hankos eigene Einträge (`profiles.json`, `folders.tsv`, `companions.json`, `known_hosts`, `.lock`, `app.lock`, `app.sock`, `bin/`, `cli/`).
  Sonst bricht der Rückbau ab, bevor sich etwas ändert, z. B. bei einem falsch gesetzten `HANKO_DATA_DIR`. **Bleiben:** SSH-Schlüssel (evtl. schon bei GitLab/GitHub eingetragen) und alle Sicherungen. Danach die App in den Papierkorb.
 
 ## Sicherheit

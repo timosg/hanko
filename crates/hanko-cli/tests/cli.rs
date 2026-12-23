@@ -112,6 +112,305 @@ fn which_names_the_source() {
     assert_eq!((h.email(KUNDE).as_str(), at(KUNDE)["source"].as_str()), ("local@x", Some("repo")));
 }
 
+/// A worktree outside its folder: git goes by the main repo, and `which` names that folder.
+/// A companion lies outside too and gets its folder with `hanko link`.
+#[test]
+fn worktrees_and_companions_outside_the_folder() {
+    let h = Home::new(&[]);
+    let s = |p: &str| h.path().join(p).to_string_lossy().into_owned();
+    let git = |args: &[&str]| assert!(h.run("/usr/bin/git", args).status.success(), "{args:?}");
+    let gitconfig = || std::fs::read_to_string(h.path().join(".gitconfig")).unwrap();
+    git(&["-C", &s(KUNDE), "commit", "-q", "--allow-empty", "-m", "x"]);
+    git(&["-C", &s(KUNDE), "worktree", "add", "-q", "--detach", &s("elsewhere/wt")]);
+    git(&["init", "-q", &s(".mate/companions/c")]);
+    std::fs::create_dir_all(s("code/kunde/repo/.mate")).unwrap();
+    std::os::unix::fs::symlink(s(".mate/companions/c"), s("code/kunde/repo/.mate/companion")).unwrap();
+    h.hanko(&["add", "~/code/kunde", "--email", "kunde@x"]).unwrap();
+
+    assert_eq!(h.email("elsewhere/wt"), "kunde@x");
+    let w = h.which(&s("elsewhere/wt"));
+    assert_eq!((w["source"].as_str(), w["folder"].as_str()), (Some("folder"), Some("kunde")));
+    assert!(h.hanko(&["link", "kunde", &s("elsewhere/wt")]).unwrap_err().contains("Worktree"));
+
+    // Found and suggested, but only assigned when asked to.
+    let companions = || -> serde_json::Value { serde_json::from_str(&h.hanko(&["link", "--json"]).unwrap()).unwrap() };
+    assert_eq!(companions(), serde_json::json!([{ "path": "~/.mate/companions/c/", "linkedFrom": ["kunde"], "folder": null, "suggested": null, "clear": false, "registered": false, "optedOut": false }]));
+    assert!(h.hanko(&["link"]).unwrap().contains("hanko link kunde ~/.mate/companions/c/"));
+    // Not in mate's own list: the link may come with a foreign repo, so nothing by itself.
+    h.hanko(&["status", "--offline"]).unwrap();
+    assert_eq!(h.email(".mate/companions/c"), "global@x");
+    let before = gitconfig();
+
+    // Through the link in the repo: the rule gets the real path, or git would not match it.
+    h.hanko(&["link", "kunde", &s("code/kunde/repo/.mate/companion")]).unwrap();
+    assert_eq!(h.email(".mate/companions/c"), "kunde@x");
+    assert_eq!(companions()[0]["folder"], "kunde");
+    assert!(h.hanko(&["link", "kunde", "~/.mate/companions/c"]).unwrap_err().contains("gehört schon"));
+    assert!(h.hanko(&["add", "~/.mate/companions/c", "--email", "o@x"]).unwrap_err().contains("gehört schon"));
+    assert!(h.hanko(&["link", "kunde", "~"]).unwrap_err().contains("Home"));
+    let map = std::fs::read_to_string(h.path().join("Library/Application Support/io.github.timosg.hanko/folders.tsv")).unwrap();
+    assert!(map.contains(&format!("{}/\t", s(".mate/companions/c"))), "{map}");
+
+    // Edits and renames keep it, `unlink` leaves the folder as it was before.
+    h.hanko(&["edit", "kunde", "--email", "neu@x", "--short", "k2"]).unwrap();
+    assert_eq!((h.email(".mate/companions/c"), h.email(KUNDE)), ("neu@x".into(), "neu@x".into()));
+    h.hanko(&["edit", "k2", "--email", "kunde@x", "--short", "kunde"]).unwrap();
+    h.hanko(&["unlink", "~/.mate/companions/c"]).unwrap();
+    assert_eq!(h.email(".mate/companions/c"), "global@x");
+    assert_eq!(gitconfig(), before);
+    assert!(h.hanko(&["unlink", "~/.mate/companions/c"]).is_err());
+
+    // Removing the folder takes the link with it.
+    h.hanko(&["link", "kunde", "~/.mate/companions/c"]).unwrap();
+    h.hanko(&["rm", "kunde", "--yes"]).unwrap();
+    assert!(!gitconfig().contains("includeIf"), "{}", gitconfig());
+}
+
+/// Repos with a remote, and companions in mate's list, for the tests below.
+impl Home {
+    fn s(&self, p: &str) -> String {
+        self.path().join(p).to_string_lossy().into_owned()
+    }
+
+    fn repo(&self, p: &str, server: &str) {
+        assert!(self.run("/usr/bin/git", &["init", "-q", &self.s(p)]).status.success());
+        self.remote(p, "origin", server);
+    }
+
+    fn remote(&self, p: &str, name: &str, server: &str) {
+        assert!(self.run("/usr/bin/git", &["-C", &self.s(p), "remote", "add", name, &format!("git@{server}:x/y.git")]).status.success());
+    }
+
+    /// `(name, server)` below `~/c/`, all in mate's list.
+    fn companions(&self, list: &[(&str, &str)]) {
+        for (name, server) in list {
+            self.repo(&format!("c/{name}"), server);
+        }
+        self.register(&list.iter().map(|(n, _)| *n).collect::<Vec<_>>());
+    }
+
+    fn register(&self, names: &[&str]) {
+        let list: String = names.iter().map(|n| format!("  - path: {}\n", self.s(&format!("c/{n}")))).collect();
+        std::fs::create_dir_all(self.s(".mate")).unwrap();
+        std::fs::write(self.s(".mate/config.yaml"), format!("version: 1\ncompanions:\n{list}projects:\n  - path: {}\n", self.s("c/foreign"))).unwrap();
+    }
+
+    fn link_from(&self, repo: &str, companion: &str) {
+        std::fs::create_dir_all(self.s(&format!("{repo}/.mate"))).unwrap();
+        std::os::unix::fs::symlink(self.s(&format!("c/{companion}")), self.s(&format!("{repo}/.mate/companion"))).unwrap();
+    }
+
+    fn add(&self, dir: &str, more: &[&str]) {
+        self.hanko(&[&["add", &format!("~/{dir}"), "--email", &format!("{dir}@x")], more].concat()).unwrap();
+    }
+
+    fn status(&self) -> String {
+        let out = self.run(env!("CARGO_BIN_EXE_hanko"), &["status", "--offline"]);
+        assert!(out.status.success());
+        String::from_utf8(out.stderr).unwrap()
+    }
+
+    /// Cheaper than `email`: git alone.
+    fn mail(&self, repo: &str) -> String {
+        self.git_get(repo, "user.email")
+    }
+
+    fn git_get(&self, repo: &str, key: &str) -> String {
+        String::from_utf8(self.run("/usr/bin/git", &["-C", &self.s(repo), "config", key]).stdout).unwrap().trim().to_string()
+    }
+
+    fn list(&self) -> Vec<serde_json::Value> {
+        serde_json::from_str(&self.hanko(&["link", "--json"]).unwrap()).unwrap()
+    }
+}
+
+/// Companions in mate's list go to the only active folder on their server.
+#[test]
+fn companions_are_assigned_by_their_server() {
+    let h = Home::new(&[]);
+    for (p, server) in [("work/a", "firma.de"), ("work/b", "firma.de"), ("oss/a", "hub"), ("oss/b", "hub"), ("oss/c", "firma.de"), ("tie/a", "s1"), ("tie/b", "s2"), ("idle/a", "idle.de")] {
+        h.repo(p, server);
+    }
+    // Forks count for `origin`, not for where they come from.
+    h.remote("work/a", "upstream", "up");
+    h.remote("work/b", "upstream", "up");
+    h.companions(&[("firma", "firma.de"), ("up", "up"), ("tie", "s1"), ("idle", "idle.de"), ("local", "firma.de")]);
+    h.repo("c/foreign", "firma.de");
+    h.link_from("oss/c", "firma");
+    h.link_from("work/a", "foreign");
+    h.run("/usr/bin/git", &["-C", &h.s("c/local"), "config", "user.email", "local@x"]);
+
+    h.add("idle", &["--no-activate"]);
+    h.add("tie", &[]);
+    h.add("oss", &[]);
+    assert_eq!(h.mail("c/firma"), "global@x", "oss links to it but lives elsewhere");
+    // The folder that fits arrives: its companions follow right away.
+    h.add("work", &[]);
+    let backups = std::fs::read_dir(h.path()).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(".gitconfig.bak-")).count();
+    assert_eq!(h.email("c/firma"), "work@x");
+    assert_eq!(["up", "tie", "idle", "foreign"].map(|c| h.mail(&format!("c/{c}"))), ["global@x"; 4]);
+    // Its own e-mail stays, the login still comes.
+    assert_eq!(h.mail("c/local"), "local@x");
+    let list = h.list();
+    let of = |name: &str| list.iter().find(|c| c["path"] == format!("~/c/{name}/")).unwrap();
+    assert_eq!(of("local")["folder"], "work");
+    assert_eq!((&of("idle")["suggested"], &of("idle")["folder"]), (&"idle".into(), &serde_json::Value::Null), "folder not active");
+    // Fits, but only a repo's link names it (and another section of mate's file): never by itself.
+    assert_eq!((&of("foreign")["suggested"], &of("foreign")["registered"], &of("foreign")["folder"]), (&"work".into(), &false.into(), &serde_json::Value::Null));
+    assert!(backups <= 4, "one change per folder: {backups}");
+
+    // A worktree of a companion, as Orca makes them, follows it.
+    let firma = h.s("c/firma");
+    assert!(h.run("/usr/bin/git", &["-C", &firma, "commit", "-q", "--allow-empty", "-m", "x"]).status.success());
+    assert!(h.run("/usr/bin/git", &["-C", &firma, "worktree", "add", "-q", "--detach", &h.s("orca/wt")]).status.success());
+    assert_eq!(h.email("orca/wt"), "work@x");
+
+    // New in mate's list: the next overview picks it up, `--json` only reads.
+    h.register(&["firma", "foreign"]);
+    h.hanko(&["status", "--offline", "--json"]).unwrap();
+    assert_eq!(h.mail("c/foreign"), "global@x");
+    assert!(h.status().contains("~/c/foreign/ gehört jetzt zu „work“"));
+    assert_eq!(h.mail("c/foreign"), "work@x");
+}
+
+/// Which folder was set up first does not matter, and a cloned repo's link decides nothing.
+#[test]
+fn several_folders_on_one_server_are_the_users_choice() {
+    for order in [["oss", "priv"], ["priv", "oss"]] {
+        let h = Home::new(&[]);
+        h.repo("oss/a", "hub");
+        h.repo("priv/a", "hub");
+        h.companions(&[("x", "hub"), ("mine", "hub")]);
+        h.link_from("priv/a", "x");
+        h.add(order[0], &[]);
+        assert_eq!(h.mail("c/x"), format!("{}@x", order[0]));
+        // The user's own link, even to the same folder, is not hanko's to take back.
+        h.hanko(&["link", order[0], "~/c/mine"]).unwrap();
+        h.add(order[1], &[]);
+        assert_eq!((h.mail("c/x").as_str(), h.mail("c/mine")), ("global@x", format!("{}@x", order[0])), "{order:?}");
+        assert_eq!(h.status(), "");
+        let list = h.list();
+        let x = list.iter().find(|c| c["path"] == "~/c/x/").unwrap();
+        assert_eq!((&x["suggested"], &x["clear"], &x["folder"]), (&"priv".into(), &false.into(), &serde_json::Value::Null));
+        // Only one is left: clear again.
+        h.hanko(&["rm", "oss", "--yes"]).unwrap();
+        h.status();
+        assert_eq!(h.mail("c/x"), "priv@x");
+    }
+}
+
+/// The user's own rules win, whatever they set and however they are written.
+#[test]
+fn companions_with_an_own_rule_are_left_alone() {
+    let h = Home::new(&[("~/c/mail/", "own")]);
+    h.repo("work/a", "firma.de");
+    h.companions(&[("mail", "firma.de"), ("key", "firma.de"), ("glob", "firma.de"), ("nested", "firma.de"), ("free", "firma.de")]);
+    std::fs::write(h.s("shared"), "[core]\n\tpager = cat\n").unwrap();
+    std::fs::write(h.s("key"), "[core]\n\tsshCommand = ssh -i ~/.ssh/mine\n").unwrap();
+    let mut c = std::fs::read_to_string(h.s(".gitconfig")).unwrap();
+    c += "[include]\n\tpath = ~/shared\n";
+    for dir in ["~/c/key/", "~/c/glob*/", "~/c/nested/sub/"] {
+        c += &format!("[includeIf \"gitdir:{dir}\"]\n\tpath = ~/key\n");
+    }
+    std::fs::write(h.s(".gitconfig"), c).unwrap();
+    let out = h.run(env!("CARGO_BIN_EXE_hanko"), &["add", "~/work", "--email", "work@x", "--ssh-key", "~/.ssh/w"]);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(h.mail("c/mail"), "own@x");
+    for own in ["c/key", "c/glob"] {
+        assert_eq!((h.mail(own).as_str(), h.git_get(own, "core.sshCommand").as_str()), ("global@x", "ssh -i ~/.ssh/mine"), "{own}");
+    }
+    // Cannot be linked because of a rule below it: said once per run, and it stops no other.
+    assert!(err.contains("~/c/nested/ nicht zugeordnet") && err.contains("~/c/free/ gehört jetzt zu „work“"), "{err}");
+    assert_eq!((h.mail("c/nested"), h.mail("c/free")), ("global@x".into(), "work@x".into()));
+    h.hanko(&["unlink", "~/c/nested"]).unwrap();
+    assert_eq!(h.status(), "");
+}
+
+/// `unlink` sticks, also when the folder goes and comes back. A companion's path never stands
+/// for the whole folder.
+#[test]
+fn taking_a_companion_out_is_final() {
+    let h = Home::new(&[]);
+    h.repo("work/a", "firma.de");
+    h.companions(&[("a", "firma.de"), ("b", "firma.de")]);
+    h.add("work", &[]);
+    for cmd in [&["rm", "--yes", "~/c/a"][..], &["edit", "~/c/a", "--email", "no@x"], &["check", "~/c/a"]] {
+        assert!(h.hanko(cmd).unwrap_err().contains("hanko unlink"), "{cmd:?}");
+    }
+    assert!(h.hanko(&["add", "~/c/a", "--email", "a@x"]).unwrap_err().contains("hanko unlink"));
+    h.hanko(&["unlink", "~/c/a"]).unwrap();
+    h.hanko(&["rm", "work", "--yes"]).unwrap();
+    h.add("work", &[]);
+    assert_eq!((h.mail("c/a"), h.mail("c/b")), ("global@x".into(), "work@x".into()));
+    assert!(h.list().iter().any(|c| c["path"] == "~/c/a/" && c["optedOut"] == true));
+    // Until the user says otherwise.
+    h.hanko(&["link", "work", "~/c/a"]).unwrap();
+    assert_eq!(h.mail("c/a"), "work@x");
+    // Moved away and gone from mate's list: so is its rule.
+    std::fs::rename(h.s("c/b"), h.s("c/b2")).unwrap();
+    h.register(&["a", "b2"]);
+    h.status();
+    let c = std::fs::read_to_string(h.s(".gitconfig")).unwrap();
+    assert!(!c.contains("~/c/b/") && c.contains("~/c/b2/"), "{c}");
+    // Nothing of hanko's stays behind.
+    h.hanko(&["uninstall", "--yes"]).unwrap();
+    assert!(!h.path().join("Library/Application Support/io.github.timosg.hanko").exists());
+}
+
+/// Bare repo plus worktrees in one folder can be linked; a folder inside a repo gets a warning.
+#[test]
+fn link_knows_which_git_folder_counts() {
+    let h = Home::new(&[]);
+    h.add("work", &[]);
+    std::fs::create_dir_all(h.s("proj")).unwrap();
+    assert!(h.run("/usr/bin/git", &["init", "-q", "--bare", &h.s("proj/.bare")]).status.success());
+    std::fs::write(h.s("proj/.git"), "gitdir: ./.bare\n").unwrap();
+    assert!(h.run("/usr/bin/git", &["-C", &h.s("proj"), "worktree", "add", "-q", "--orphan", "-b", "main", &h.s("proj/main")]).status.success());
+    h.hanko(&["link", "work", "~/proj"]).unwrap();
+    assert_eq!(h.email("proj/main"), "work@x");
+    assert!(h.hanko(&["link", "work", "~/proj/main"]).unwrap_err().contains("Worktree"));
+
+    std::fs::create_dir_all(h.s("code/other/sub")).unwrap();
+    assert!(h.hanko(&["link", "work", "~/code/other/sub"]).unwrap().contains("liegt im Repo ~/code/other/"));
+    assert_eq!(h.mail("code/other/sub"), "global@x");
+}
+
+/// An adopted folder with a link: removing or uninstalling gives back exactly the user's rule.
+#[test]
+fn links_of_an_adopted_folder_go_without_a_trace() {
+    for last_step in [&["rm", "child", "--yes"][..], &["uninstall", "--yes"]] {
+        let h = Home::new(&NESTED[1..]);
+        let companion = h.path().join("c").to_string_lossy().into_owned();
+        assert!(h.run("/usr/bin/git", &["init", "-q", &companion]).status.success());
+        h.hanko(&["adopt", "~/code/kunde"]).unwrap();
+        h.hanko(&["link", "child", &companion]).unwrap();
+        assert_eq!((h.email("c"), h.email(KUNDE)), ("child@x".into(), "child@x".into()));
+        h.hanko(last_step).unwrap();
+        assert_eq!((h.email("c"), h.email(KUNDE)), ("global@x".into(), "child@x".into()), "{last_step:?}");
+        assert_eq!(std::fs::read_to_string(h.path().join(".gitconfig")).unwrap().matches("includeIf").count(), 1);
+    }
+}
+
+/// An unpacked archive brings its own `.git/config`. What it sets must not reach the terminal
+/// as escape sequences (OSC 52 writes the clipboard) or as extra lines.
+#[test]
+fn repo_values_cannot_control_the_terminal() {
+    let h = Home::new(&[]);
+    let repo = h.path().join(OTHER);
+    let evil = "[user]\n\tname = \"a\u{1b}]0;x\u{7}\\nb\"\n\temail = \"x\u{1b}]52;c;eA==\u{7}@y\"\n[core]\n\tsshCommand = ssh -i ~/k\u{1b}[2J\n";
+    std::fs::write(repo.join(".git/config"), evil).unwrap();
+    let repo = repo.to_string_lossy().into_owned();
+    let which = h.run(env!("CARGO_BIN_EXE_hanko"), &["which", &repo]);
+    h.hanko(&["add", &repo, "--email", "a@x"]).unwrap();
+    let check = h.run(env!("CARGO_BIN_EXE_hanko"), &["check", "other"]);
+    let (which, check) = (String::from_utf8(which.stdout).unwrap(), String::from_utf8(check.stdout).unwrap());
+    assert!(which.starts_with("a]0;x b <x]52;c;eA==@y>\n") && which.contains("SSH: ~/k\n"), "{which:?}");
+    assert!(check.contains("Git liefert x]52;c;eA==@y,"), "{check:?}");
+    for out in [which, check] {
+        assert!(!out.chars().any(|c| c.is_control() && c != '\n'), "{out:?}");
+    }
+}
+
 /// gh cannot answer (here: broken config, same path as "not installed"): the folder's own token
 /// must still leave the keychain, because nothing remembers it afterwards.
 #[test]
@@ -134,5 +433,14 @@ fn own_github_token_is_deleted_even_if_gh_fails() {
         // `uninstall` reports the gh failure through its exit code, `rm` as a warning.
         let out = h.hanko(last_step);
         assert!(!security(&find), "{last_step:?}: {out:?}");
+    }
+}
+
+/// This binary has no window: it has to say so instead of pretending to open one.
+#[test]
+fn app_without_a_window_is_an_error() {
+    let h = Home::new(&[]);
+    for args in [&["app"][..], &["app", "--foreground"]] {
+        assert!(h.hanko(args).unwrap_err().contains("ohne Oberfläche gebaut"), "{args:?}");
     }
 }

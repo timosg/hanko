@@ -21,7 +21,7 @@ Oder in der App unter *Technische Details* → **hanko vollständig entfernen**.
 5. Zuletzt wird `~/Library/Application Support/io.github.timosg.hanko/` gelöscht.
 
 Den Datenordner löscht hanko nur, wenn er nachweislich hanko gehört: kein Symlink, nicht `$HOME` oder darüber, und nur hankos eigene
-Einträge (`profiles.json`, `folders.tsv`, `known_hosts`, `.lock`, `bin/`, `cli/`). Sonst bricht der Rückbau ab, bevor sich etwas ändert,
+Einträge (`profiles.json`, `folders.tsv`, `companions.json`, `known_hosts`, `.lock`, `app.lock`, `app.sock`, `bin/`, `cli/`). Sonst bricht der Rückbau ab, bevor sich etwas ändert,
 etwa bei einem falsch gesetzten `HANKO_DATA_DIR`.
 
 ## Was bleibt
@@ -29,4 +29,10 @@ etwa bei einem falsch gesetzten `HANKO_DATA_DIR`.
 - **SSH-Schlüssel**: Sie sind vielleicht schon bei GitLab oder GitHub eingetragen.
 - **Alle Sicherungen** (`~/.gitconfig.bak-…`, `~/.zshrc.bak-…`).
 
-Danach die App in den Papierkorb ziehen. Mit `cargo install` installiert: `cargo uninstall hanko-cli`.
+Danach das Programm selbst löschen, je nachdem, wie du es installiert hast:
+
+```sh
+brew uninstall hanko              # Homebrew
+rm ~/.local/bin/hanko             # aus dem Quellcode
+cargo uninstall hanko-cli         # nur CLI, mit cargo
+```

@@ -39,7 +39,8 @@ fn is_repo(dir: &Path) -> bool {
 }
 
 /// The profile directory itself if it is a repo, otherwise the first
-/// (alphabetical) direct child that is one.
+/// (alphabetical) direct child that is one. Worktrees (`.git` is a file) only if there is
+/// nothing else: git goes by their main repo, which may belong to another folder.
 pub fn find_test_repo(dir: &Path) -> Option<PathBuf> {
     if is_repo(dir) {
         return Some(dir.to_path_buf());
@@ -50,7 +51,7 @@ pub fn find_test_repo(dir: &Path) -> Option<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.is_dir() && is_repo(p))
         .collect();
-    children.sort();
+    children.sort_by_key(|p| (p.join(".git").is_file(), p.clone()));
     children.into_iter().next()
 }
 
@@ -75,7 +76,8 @@ fn check_email(p: &Profile, repo: Option<&Path>) -> Check {
                     id: "email",
                     label,
                     level: Level::Fail,
-                    message: format!("Git liefert {email}, erwartet {}. Git-Config angewendet?", p.git_user_email),
+                    // The repo may set it itself, so it can hold anything, terminal escapes included.
+                    message: format!("Git liefert {}, erwartet {}. Git-Config angewendet?", proc::strip_ansi(email).replace('\n', " "), p.git_user_email),
                 }
             }
         }
@@ -220,6 +222,18 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// git counts a worktree to its main repo, maybe another folder's: only if there is nothing else.
+    #[test]
+    fn test_repo_is_a_main_repo_if_there_is_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let t = tmp.path();
+        std::fs::create_dir_all(t.join("a")).unwrap();
+        std::fs::write(t.join("a/.git"), "gitdir: /x/.git/worktrees/a\n").unwrap();
+        assert_eq!(find_test_repo(t), Some(t.join("a")));
+        std::fs::create_dir_all(t.join("b/.git")).unwrap();
+        assert_eq!(find_test_repo(t), Some(t.join("b")));
+    }
 
     #[test]
     fn explains_host_key_refusals() {

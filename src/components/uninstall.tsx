@@ -66,7 +66,7 @@ export function UninstallSection({ onDone }: { onDone: () => void }) {
     <>
       <div className="flex flex-wrap items-center gap-3">
         <Muted className="min-w-60 flex-1">
-          Macht alles rückgängig, was hanko auf diesem Mac geändert hat, damit du die App danach einfach löschen kannst. SSH-Schlüssel und Sicherungen
+          Macht alles rückgängig, was hanko auf diesem Mac geändert hat, damit du das Programm danach einfach löschen kannst. SSH-Schlüssel und Sicherungen
           bleiben.
         </Muted>
         <Button variant="outline" size="sm" className="text-destructive" onClick={start}>

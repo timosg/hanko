@@ -1,19 +1,22 @@
-//! The `hanko` command: everything the desktop app does, from the terminal. Both run on
+//! The `hanko` command: everything the window (`hanko app`) does, from the terminal. Both run on
 //! [`hanko_core::Hanko`] and share one data folder, so a folder set up here shows up in the
-//! app and the other way round.
+//! window and the other way round.
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use hanko_core::checks::Level;
 use hanko_core::forge::{self, AuthStatus, Forge};
 use hanko_core::profiles::Profile;
-use hanko_core::{paths, Hanko, ProfileView};
+use hanko_core::{Hanko, ProfileView};
 use serde_json::json;
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 const ABOUT: &str = "Git-Identität pro Ordner: Name, E-Mail, SSH-Schlüssel und glab/gh-Anmeldung, \
-je nachdem, in welchem Ordner du arbeitest. Schreibt includeIf-Regeln in ~/.gitconfig, wie die hanko-App.";
+je nachdem, in welchem Ordner du arbeitest. Schreibt includeIf-Regeln in ~/.gitconfig.";
 
 const AFTER: &str = "Beispiele:
   hanko                                    Überblick über alle Ordner
@@ -21,7 +24,7 @@ const AFTER: &str = "Beispiele:
   hanko login firma                        Token für glab/gh dieses Ordners eingeben
   hanko which                              Welche Identität gilt hier?
   hanko shell install                      glab/gh (und hanko) pro Ordner im Terminal
-  hanko app                                Die Desktop-App öffnen";
+  hanko app                                Die Oberfläche in einem Fenster öffnen";
 
 #[derive(Parser)]
 #[command(name = "hanko", version, about = ABOUT, after_help = AFTER, disable_help_subcommand = true)]
@@ -60,6 +63,18 @@ enum Cmd {
         #[arg(short, long)]
         yes: bool,
     },
+    /// Einem weiteren Ordner Identität und Anmeldung geben, etwa einem mate-Companion
+    ///
+    /// Ohne Angaben: alle mate-Companions und ihren Ordner zeigen. Eindeutige ordnet hanko selbst zu.
+    /// Worktrees brauchen das nicht, für sie gilt der Ordner des Haupt-Repos.
+    Link {
+        #[arg(requires = "path")]
+        folder: Option<String>,
+        /// Der weitere Ordner; gilt für alle Git-Repos darin
+        path: Option<PathBuf>,
+    },
+    /// Die Zuordnung eines weiteren Ordners aufheben
+    Unlink { path: PathBuf },
     /// glab/gh für diesen Ordner anmelden (Token wird abgefragt)
     Login {
         folder: String,
@@ -104,8 +119,12 @@ enum Cmd {
         #[arg(short, long)]
         yes: bool,
     },
-    /// Die Desktop-App öffnen
-    App,
+    /// Die Oberfläche in einem Fenster öffnen
+    App {
+        /// Im Terminal laufen lassen, bis das Fenster geschlossen wird (zeigt Fehlermeldungen)
+        #[arg(long)]
+        foreground: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -204,7 +223,9 @@ struct EditArgs {
 }
 
 /// Runs the CLI with `args` (program name first) and returns the exit code.
-pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
+/// Runs the command line and returns the exit code. `window` opens the window and returns
+/// when it is closed; `None` in a build without it.
+pub fn run(args: impl IntoIterator<Item = OsString>, window: Option<fn() -> Result<(), String>>) -> i32 {
     let cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(e) => {
@@ -213,7 +234,26 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         }
     };
     let out = Out::new(cli.json);
-    let result = Hanko::open().and_then(|h| dispatch(&h, &out, cli.command.unwrap_or(Cmd::Status { offline: false })));
+    let result = match cli.command.unwrap_or(Cmd::Status { offline: false }) {
+        Cmd::App { foreground } => open_window(window, foreground),
+        cmd => Hanko::open().and_then(|h| {
+            // The overview shows the result; the others may have just made it possible.
+            let (before, after) = match cmd {
+                // Scripts poll `--json`: that only reads.
+                Cmd::Status { .. } => (!out.json, false),
+                Cmd::Add(_) | Cmd::Edit(_) | Cmd::Activate { .. } | Cmd::Adopt { .. } | Cmd::Shell { action: Some(ShellCmd::Install { .. }) } => (false, true),
+                _ => (false, false),
+            };
+            if before {
+                sync_companions(&h, &out);
+            }
+            dispatch(&h, &out, cmd)?;
+            if after {
+                sync_companions(&h, &out);
+            }
+            Ok(())
+        }),
+    };
     match result {
         Ok(()) => 0,
         Err(e) => {
@@ -251,7 +291,8 @@ fn dispatch(h: &Hanko, out: &Out, cmd: Cmd) -> Result<(), String> {
                 Some(f) => format!("Eine aktive Regel mit {f} kommt zurück in deinen Teil von ~/.gitconfig."),
                 None => "Für Repos darin gilt danach wieder, was ohne diesen Ordner gilt (meist deine Standard-Identität).".to_string(),
             };
-            if !yes && !confirm(&format!("„{}“ ({}) aus hanko entfernen? {after}", p.name, p.directory))? {
+            let linked = if p.linked.is_empty() { String::new() } else { format!(" Auch {} verliert Identität und Anmeldung dieses Ordners.", p.linked.join(", ")) };
+            if !yes && !confirm(&format!("„{}“ ({}) aus hanko entfernen? {after}{linked}", p.name, p.directory))? {
                 return Err("Abgebrochen, nichts geändert".into());
             }
             let r = h.delete_profile(&p.id)?;
@@ -261,6 +302,34 @@ fn dispatch(h: &Hanko, out: &Out, cmd: Cmd) -> Result<(), String> {
                     println!("  Der Ordner läuft wieder über deine eigene Regel mit {}", p.config_file.as_deref().unwrap_or("?"));
                 }
                 warn(out, r.warning.as_deref());
+            })
+        }
+        Cmd::Link { folder: Some(folder), path: Some(path) } => {
+            let p = h.find(&folder)?;
+            let before = p.linked.clone();
+            let r = h.link(&p.id, &path)?;
+            out.json_or(&r, || {
+                let p = &r.profile.profile;
+                match p.linked.iter().find(|d| !before.contains(d)) {
+                    Some(dir) => println!("{} {dir} gehört jetzt zu „{}“", out.ok(), p.name),
+                    None => println!("{} Bleibt bei „{}“, auch wenn sich deine Ordner ändern", out.ok(), p.name),
+                }
+                if r.profile.applied {
+                    println!("  Commits in Repos darin laufen als {} <{}>", p.git_user_name, p.git_user_email);
+                } else {
+                    println!("  Noch nicht aktiv. `hanko activate {}`", p.name);
+                }
+                warn(out, r.warning.as_deref());
+            })
+        }
+        Cmd::Link { .. } => companions(h, out),
+        Cmd::Unlink { path } => {
+            let r = h.unlink(&path)?;
+            out.json_or(&r, || {
+                match &r.folder {
+                    Some(f) => println!("{} {} gehört nicht mehr zu „{f}“", out.ok(), r.path),
+                    None => println!("{} hanko ordnet {} nicht mehr von selbst zu", out.ok(), r.path),
+                }
             })
         }
         Cmd::Login { folder, token_stdin, open } => login(h, out, &folder, token_stdin, open),
@@ -313,8 +382,54 @@ fn dispatch(h: &Hanko, out: &Out, cmd: Cmd) -> Result<(), String> {
         Cmd::Global { action } => global(h, out, action),
         Cmd::Shell { action } => shell(h, out, action.unwrap_or(ShellCmd::Status)),
         Cmd::Uninstall { yes } => uninstall(h, out, yes),
-        Cmd::App => open_app(),
+        Cmd::App { .. } => unreachable!("handled in run"),
     }
+}
+
+/// On stderr, so `--json` stays clean. Never fails the command it comes with.
+fn sync_companions(h: &Hanko, out: &Out) {
+    let r = match h.sync_companions() {
+        Ok(r) => r,
+        Err(e) => return eprintln!("{} mate-Companions nicht geprüft: {}", out.dot(Level::Warn), one_line(&e)),
+    };
+    for c in r.assigned {
+        eprintln!("{} mate-Companion {} gehört jetzt zu „{}“ {}", out.ok(), c.path, c.folder, out.paint("2", &format!("(aufheben: hanko unlink {})", c.path)));
+    }
+    for c in r.released {
+        eprintln!("{} mate-Companion {} passt jetzt zu mehreren Ordnern und nutzt wieder deine Standard-Identität. Zuordnen mit", out.dot(Level::Warn), c.path);
+        for f in c.candidates {
+            eprintln!("  hanko link {f} {}", c.path);
+        }
+    }
+    for c in r.failed {
+        eprintln!("{} mate-Companion {} nicht zugeordnet: {}", out.dot(Level::Warn), c.path, one_line(&c.error));
+        eprintln!("  {}", out.paint("2", &format!("Nicht mehr versuchen: hanko unlink {}", c.path)));
+    }
+}
+
+/// All companions with their folder, or the command that assigns them.
+fn companions(h: &Hanko, out: &Out) -> Result<(), String> {
+    let found = h.companions()?;
+    out.json_or(&found, || {
+        if found.is_empty() {
+            println!("Keine mate-Companions gefunden.");
+        }
+        for c in &found {
+            println!("{} {}", out.dot(if c.folder.is_some() { Level::Ok } else { Level::Warn }), c.path);
+            match &c.folder {
+                Some(f) => println!("  {}", out.paint("2", &format!("gehört zu „{f}“"))),
+                None => {
+                    let why = if c.opted_out { "von dir herausgenommen. Wieder zuordnen mit" } else { "in keinem Ordner. Zuordnen mit" };
+                    println!("  {}", out.paint("33", why));
+                    // Not clear by its server: every folder linking to it is a candidate.
+                    let folders = c.suggested.as_ref().map_or(c.linked_from.clone(), |s| vec![s.clone()]);
+                    for f in if folders.is_empty() { vec!["<ordner>".to_string()] } else { folders } {
+                        println!("  {}", out.paint("1", &format!("hanko link {f} {}", c.path)));
+                    }
+                }
+            }
+        }
+    })
 }
 
 /* ---------- overview ---------- */
@@ -356,6 +471,9 @@ fn status(h: &Hanko, out: &Out, offline: bool) -> Result<(), String> {
         let state = if v.applied { out.dot(Level::Ok) } else { out.dot(Level::Warn) };
         println!("  {state} {}  {}", out.paint("1", &pad(&p.name, width)), out.paint("2", &p.directory));
         let indent = " ".repeat(width + 6);
+        for d in &p.linked {
+            println!("{indent}{}", out.paint("2", &format!("auch {d}")));
+        }
         if v.applied {
             println!("{indent}{} <{}>", p.git_user_name, p.git_user_email);
         } else {
@@ -408,6 +526,9 @@ fn list(h: &Hanko, out: &Out) -> Result<(), String> {
         for v in &views {
             let p = &v.profile;
             println!("{} {}  {}  {}", out.dot(if v.applied { Level::Ok } else { Level::Warn }), pad(&p.name, width), p.directory, out.paint("2", &p.git_user_email));
+            for d in &p.linked {
+                println!("  {}  {}", pad("", width), out.paint("2", &format!("auch {d}")));
+            }
         }
     })
 }
@@ -423,7 +544,8 @@ fn which(h: &Hanko, out: &Out, path: Option<PathBuf>) -> Result<(), String> {
     let mut result = serde_json::to_value(h.identity_at(&path)?).map_err(|e| e.to_string())?;
     result["inactive"] = json!(inactive.map(|v| v.profile.name.clone()));
     out.json_or(&result, || {
-        let s = |k: &str| result[k].as_str().unwrap_or("").to_string();
+        // Inside a repo the values can come from its own `.git/config`, i.e. from a stranger.
+        let s = |k: &str| one_line(result[k].as_str().unwrap_or(""));
         println!("{} <{}>", s("name"), s("email"));
         match s("source").as_str() {
             "folder" => println!("{}", out.paint("2", &format!("aus hanko-Ordner „{}“", s("folder")))),
@@ -434,8 +556,8 @@ fn which(h: &Hanko, out: &Out, path: Option<PathBuf>) -> Result<(), String> {
         if let Some(v) = inactive {
             println!("{}", out.paint("33", &format!("„{}“ ist noch nicht aktiv. `hanko activate {}`", v.profile.name, v.profile.name)));
         }
-        if let Some(k) = result["sshKey"].as_str() {
-            println!("{}", out.paint("2", &format!("SSH: {k}")));
+        if result["sshKey"].is_string() {
+            println!("{}", out.paint("2", &format!("SSH: {}", s("sshKey"))));
         }
     })
 }
@@ -450,7 +572,7 @@ fn rules(h: &Hanko, out: &Out) -> Result<(), String> {
             let cond = if r.condition.is_empty() { "[include]".to_string() } else { r.condition.clone() };
             println!("  {tag}  {cond} → {}", r.file);
             if !who.is_empty() {
-                println!("        {}", out.paint("2", &who));
+                println!("        {}", out.paint("2", &one_line(&who)));
             }
             for n in &r.notes {
                 println!("        {}", out.paint("2", n));
@@ -483,6 +605,7 @@ fn add(h: &Hanko, out: &Out, a: AddArgs) -> Result<(), String> {
         forge,
         forge_host: host,
         config_file: None,
+        linked: vec![],
     };
     // A key from an earlier attempt (or by hand) under the same name is used as it is.
     let reused = a.new_key && draft.ssh_key_path.as_deref().is_some_and(|k| hanko_core::ssh::read_public_key(k).is_ok());
@@ -606,7 +729,7 @@ fn check(h: &Hanko, out: &Out, folder: &str) -> Result<(), String> {
     out.json_or(&r, || {
         println!("{}  {}", out.dot(r.overall), out.paint("1", &format!("„{}“ prüfen", p.name)));
         if let Some(repo) = &r.test_repo {
-            println!("   {}", out.paint("2", &format!("Test-Repo: {repo}")));
+            println!("   {}", out.paint("2", &format!("Test-Repo: {}", one_line(repo))));
         }
         for c in &r.checks {
             println!("   {} {}: {}", out.dot(c.level), c.label, out.paint("2", &c.message));
@@ -732,13 +855,32 @@ fn uninstall(h: &Hanko, out: &Out, yes: bool) -> Result<(), String> {
     if r.errors.is_empty() { Ok(()) } else { Err("Nicht alles ließ sich entfernen, siehe oben".into()) }
 }
 
-fn open_app() -> Result<(), String> {
-    let status = std::process::Command::new("/usr/bin/open").args(["-b", paths::APP_ID]).status().map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("Die hanko-App ist nicht installiert (in /Applications)".into())
+/// Opens the window in a process of its own, so the prompt is free again and the window
+/// survives closing the terminal. With `foreground` in this process.
+fn open_window(window: Option<fn() -> Result<(), String>>, foreground: bool) -> Result<(), String> {
+    let window = window.ok_or("Dieses hanko ist ohne Oberfläche gebaut. Mit Oberfläche: `bun run tauri build`, siehe README.")?;
+    if foreground {
+        return window();
     }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut child = Command::new(exe)
+        .args(["app", "--foreground"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // Own process group: Ctrl-C and closing the terminal don't reach it.
+        .process_group(0)
+        .spawn()
+        .map_err(|e| format!("Fenster öffnen: {e}"))?;
+    // Long enough to notice a start that fails (e.g. over SSH, without a screen).
+    // Success this early means that a window was open already and has come to the front.
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_millis(100));
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            return if status.success() { Ok(()) } else { Err("Das Fenster ließ sich nicht öffnen. Mehr dazu zeigt `hanko app --foreground`.".into()) };
+        }
+    }
+    Ok(())
 }
 
 /* ---------- helpers ---------- */
@@ -810,6 +952,12 @@ fn backups<'a>(out: &Out, list: impl IntoIterator<Item = &'a Option<String>>) {
     for b in list.into_iter().flatten() {
         println!("  {}", out.paint("2", &format!("Sicherung: {b}")));
     }
+}
+
+/// A value hanko did not write itself, for one line of terminal output: no escape
+/// sequences, and no line break that could pass for a line of hanko's own.
+fn one_line(s: &str) -> String {
+    hanko_core::proc::strip_ansi(s).replace('\n', " ")
 }
 
 fn warn(out: &Out, w: Option<&str>) {

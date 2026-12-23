@@ -29,12 +29,27 @@ pub struct Profile {
     /// written by the app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_file: Option<String>,
+    /// More folders with the same identity and login, somewhere else on disk (e.g. a mate
+    /// companion below `~/.mate`). Same form as `directory`. Never taken from a caller's profile,
+    /// only `Hanko::link`, `unlink` and `sync_companions` set it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked: Vec<String>,
 }
 
 impl Profile {
     /// The identity file as written into the `includeIf` block.
     pub fn include_path(&self) -> String {
         self.config_file.clone().unwrap_or_else(|| format!("~/.gitconfig-{}", self.name))
+    }
+
+    /// `directory` and every linked folder.
+    pub fn directories(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.directory).chain(&self.linked)
+    }
+
+    /// The folder's rules in hanko's block, as `(directory, path)`.
+    pub fn entries(&self) -> Vec<(String, String)> {
+        self.directories().map(|d| (d.clone(), self.include_path())).collect()
     }
 }
 
@@ -93,6 +108,17 @@ pub fn validate_identity(name: &str, email: &str) -> Result<(String, String), St
     Ok((name.to_string(), e.to_string()))
 }
 
+fn normalize_dir(dir: &str, home: &Path) -> Result<String, String> {
+    let mut dir = paths::tidy_with(dir.trim(), home);
+    if !dir.ends_with('/') {
+        dir.push('/');
+    }
+    if !is_safe_path(&dir) || dir == "~/" || dir == "/" {
+        return Err("Ordner: absoluter Pfad oder ~/…, ohne Leerzeichen und Sonderzeichen".into());
+    }
+    Ok(dir)
+}
+
 /// Validates and normalises a profile in place.
 pub fn normalize(mut p: Profile, home: &Path) -> Result<Profile, String> {
     if !p.id.is_empty() && !is_valid_id(&p.id) {
@@ -110,14 +136,15 @@ pub fn normalize(mut p: Profile, home: &Path) -> Result<Profile, String> {
         return Err("Name: nur Buchstaben, Ziffern, '-', '_' und '.' (beginnt mit Buchstabe/Ziffer)".into());
     }
 
-    let mut dir = paths::tidy_with(p.directory.trim(), home);
-    if !dir.ends_with('/') {
-        dir.push('/');
+    p.directory = normalize_dir(&p.directory, home)?;
+    let mut linked: Vec<String> = vec![];
+    for d in &p.linked {
+        let d = normalize_dir(d, home)?;
+        if d != p.directory && !linked.contains(&d) {
+            linked.push(d);
+        }
     }
-    if !is_safe_path(&dir) || dir == "~/" || dir == "/" {
-        return Err("Ordner: absoluter Pfad oder ~/…, ohne Leerzeichen und Sonderzeichen".into());
-    }
-    p.directory = dir;
+    p.linked = linked;
 
     (p.git_user_name, p.git_user_email) = validate_identity(&p.git_user_name, &p.git_user_email)?;
 
@@ -209,9 +236,12 @@ impl ProfileStore {
             return Err(format!("Es gibt schon ein Profil namens {:?}", o.name));
         }
         // Also the same folder written differently (`~/x/` and a symlinked `/private/…/x/`).
-        let real = paths::real_dir(&p.directory, home);
-        if let Some(o) = all.iter().find(|o| o.id != p.id && (o.directory == p.directory || real.is_some() && paths::real_dir(&o.directory, home) == real)) {
-            return Err(format!("Der Ordner gehört schon zum Profil {:?}", o.name));
+        let same = |a: &str, b: &str| a == b || paths::real_dir(a, home).is_some_and(|r| paths::real_dir(b, home) == Some(r));
+        if let Some(o) = all.iter().find(|o| o.id != p.id && o.directories().any(|a| p.directories().any(|b| same(a, b)))) {
+            return Err(match o.linked.iter().find(|a| p.directories().any(|b| same(a, b))) {
+                Some(d) => format!("{d} gehört schon zusätzlich zu „{}“\nZuerst aufheben: hanko unlink {d}", o.name),
+                None => format!("Der Ordner gehört schon zum Profil {:?}", o.name),
+            });
         }
         let previous = match all.iter_mut().find(|o| o.id == p.id) {
             Some(existing) => Some(std::mem::replace(existing, p.clone())),
@@ -251,6 +281,7 @@ mod tests {
             forge: Some(Forge::Gitlab),
             forge_host: Some(" Git.Example.org ".into()),
             config_file: None,
+            linked: vec![],
         }
     }
 
@@ -283,6 +314,8 @@ mod tests {
             Profile { ssh_key_path: Some("~/.ssh/k|id>/tmp/p".into()), ..sample() },
             Profile { ssh_key_path: Some("~/.ssh/k(x)".into()), ..sample() },
             Profile { directory: "~/code/*/".into(), ..sample() },
+            Profile { linked: vec!["~/".into()], ..sample() },
+            Profile { linked: vec!["~/x\"]\n[core]".into()], ..sample() },
             Profile { config_file: Some("~/x<y".into()), ..sample() },
             Profile { id: "x\tother".into(), ..sample() },
             Profile { id: "../x".into(), ..sample() },
@@ -324,6 +357,8 @@ mod tests {
         assert!(store.upsert(sample(), home).is_err(), "duplicate name");
         let same_dir = Profile { name: "other".into(), directory: "/Users/me/Documents/./code//firma/".into(), ..sample() };
         assert!(store.upsert(same_dir, home).is_err(), "same folder, written differently");
+        let other = |linked: &str| Profile { name: "other".into(), directory: "~/other".into(), linked: vec![linked.into()], ..sample() };
+        assert!(store.upsert(other("~/Documents/code/firma"), home).is_err(), "linking another profile's folder");
         let (_, prev) = store
             .upsert(Profile { git_user_email: "new@example.org".into(), ..p.clone() }, home)
             .unwrap();

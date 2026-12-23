@@ -200,9 +200,10 @@ pub fn check_token(forge: Forge, host: &str, token: &str) -> Result<String, Stri
     // `-q` (must come first): no `~/.curlrc`. A `--location` there would follow a
     // redirect to another host and take the custom token header along; a proxy or
     // `--insecure` there would decide where the token goes. HTTPS only, no redirects.
+    // The host may be mistyped or hostile, so its answer is capped (a user record is a few KB).
     let out = proc::run(
         &curl,
-        &["-q", "--proto", "=https", "--max-redirs", "0", "-sS", "--max-time", "20", "-H", "@-", "-H", "Accept: application/json", "-w", "\n%header{x-oauth-scopes}\n%{http_code}", &url],
+        &["-q", "--proto", "=https", "--max-redirs", "0", "-sS", "--max-time", "20", "--max-filesize", "1048576", "-H", "@-", "-H", "Accept: application/json", "-w", "\n%header{x-oauth-scopes}\n%{http_code}", &url],
         Some(input.as_bytes()),
         Duration::from_secs(25),
     );

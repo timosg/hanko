@@ -15,6 +15,7 @@ Normalerweise sind `glab` und `gh` global angemeldet, mit einem Konto für alles
    Darin stehen **keine Tokens**. Die liegen im macOS-Schlüsselbund.
 2. Startskripte `…/io.github.timosg.hanko/bin/{gh,glab}` suchen den aktuellen Ordner (`pwd -P`) in `folders.tsv`, den spezifischsten zuerst,
    setzen den passenden Config-Ordner und starten das echte Programm. `gh` bekommt dazu das Token des Ordners (siehe unten).
+   In einem [Worktree](../worktrees-companions/) zählt der Ordner des Haupt-Repos.
 3. Außerhalb aller Ordner zeigen sie auf einen leeren Ordner: keine Anmeldung, und `auth login` wird abgelehnt.
    `gh auth token` und `gh auth git-credential` auch: gh gäbe sonst das Token einer noch vorhandenen globalen Anmeldung heraus.
 4. Links in `~/.local/bin` (`gh`, `glab`, `hanko`) bringen die Skripte in den `PATH`. Deine Shell-Dateien bleiben unverändert, und
@@ -70,8 +71,9 @@ Das Startskript reicht das Token als `GH_TOKEN` an gh weiter (bei GitHub Enterpr
 
 :::caution[GitHub Enterprise Server]
 gh schickt `GH_ENTERPRISE_TOKEN` an jeden Server außerhalb der GitHub-Cloud. Das Startskript bricht deshalb ab, wenn ein Argument
-oder `GH_REPO` einen anderen Server nennt, etwa `gh pr view https://fremd.example/…`. Links in `--body`, `--title`, `--notes`,
-`--description` und `--homepage` sind erlaubt. Server, die in gh-Aliasen oder -Erweiterungen stecken, erkennt es nicht.
+oder `GH_REPO` einen anderen Server nennt, etwa `gh pr view https://fremd.example/…`. Links in Texten
+(etwa `--body`, `--title`, `--notes`, auch als `-b`, `-t`, `-n`) sind erlaubt. Fragt git über `gh auth git-credential` nach dem Passwort
+für einen fremden Server, bekommt es keine Antwort. Server, die in gh-Aliasen oder -Erweiterungen stecken, erkennt es nicht.
 :::
 
 ## GitLab: geteilte Schlüsselbund-Einträge

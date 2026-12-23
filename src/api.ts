@@ -11,6 +11,8 @@ export type Profile = {
   forgeHost?: string;
   /** Adopted native identity file; otherwise ~/.gitconfig-<name>. */
   configFile?: string;
+  /** More folders with the same identity and login (`hanko link`, mate companions). Read-only here. */
+  linked?: string[];
 };
 
 export type Forge = "gitlab" | "github";
@@ -38,6 +40,12 @@ export type ProfileView = Profile & { applied: boolean; profileFile: string };
 export type SaveResult = ProfileView & { warning: string | null };
 /** `restored`: the folder went back to the user's own rule in ~/.gitconfig. */
 export type DeleteResult = { restored: boolean; warning: string | null };
+/** What hanko did with mate companions by itself (see `sync_companions`). */
+export type CompanionSync = {
+  assigned: { path: string; folder: string }[];
+  released: { path: string; candidates: string[] }[];
+  failed: { path: string; error: string }[];
+};
 export type ApplyResult = { profileFile: string; backup: string | null; fileBackup: string | null };
 export type Identity = {
   name: string | null;
@@ -104,6 +112,7 @@ export const api = {
   saveProfile: (profile: Profile) => invoke<SaveResult>("save_profile", { profile }),
   deleteProfile: (profileId: string) => invoke<DeleteResult>("delete_profile", { profileId }),
   applyGitConfig: (profileId: string) => invoke<ApplyResult>("apply_git_config", { profileId }),
+  syncCompanions: () => invoke<CompanionSync>("sync_companions"),
   listSshKeys: () => invoke<SshKey[]>("list_ssh_keys"),
   sshKeyExists: (path: string) => invoke<boolean>("ssh_key_exists", { path }),
   generateSshKey: (profileId: string) => invoke<string>("generate_ssh_key", { profileId }),

@@ -6,7 +6,8 @@
 //!
 //! In the terminal, small wrapper scripts (`bin/gh`, `bin/glab`) pick the
 //! directory from the current folder via `folders.tsv` and then run the real
-//! binary. Outside all folders they use an empty directory, so there is no
+//! binary. In a git worktree the main repo's folder counts, wherever the worktree is, as it
+//! does for git's own `gitdir:` rules. Outside all folders they use an empty directory, so there is no
 //! login at all. `bin/hanko` links to the hanko binary itself, so the CLI comes along.
 //! Links in `~/.local/bin` bring them into `PATH`, no shell file is touched. Where that folder
 //! does not come first, a marked `PATH` line in the shell files ([`SHELL_FILES`]) is the
@@ -231,10 +232,10 @@ impl CliScope {
 
     /// `bin/hanko` -> the running hanko binary (the app's, or an installed CLI), so
     /// what brings the glab/gh wrappers into `PATH` also brings the `hanko` command.
-    /// Only for hanko's own binaries (`hanko-app` is the app before bundling), never for test runners.
+    /// Only for hanko's own binaries (`hanko-app` is the one `tauri dev` runs), never for test runners.
     fn link_cli(&self, bin: &Path) -> Result<(), String> {
         // Resolved: started through one of its own links, `bin/hanko` would end up pointing at itself.
-        let Ok(exe) = std::env::current_exe().and_then(fs::canonicalize) else { return Ok(()) };
+        let Ok(exe) = std::env::current_exe().and_then(fs::canonicalize).map(paths::upgrade_safe) else { return Ok(()) };
         if exe.file_name().is_none_or(|n| n != "hanko" && n != "hanko-app") {
             return Ok(());
         }
@@ -360,14 +361,7 @@ impl CliScope {
         let bin = self.bin_dir();
         let Ok(entries) = fs::read_dir(&bin) else { return Ok(()) };
         for path in entries.filter_map(Result::ok).map(|e| e.path()) {
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let own = match name.as_str() {
-                "gh" | "glab" => is_own_wrapper(&path),
-                "hanko" => fs::read_link(&path).is_ok_and(|t| t.file_name().is_some_and(|n| n == "hanko" || n == "hanko-app")),
-                // Left over from an interrupted `write_atomic`.
-                n => (n.starts_with(".gh.tmp-") || n.starts_with(".glab.tmp-")) && is_own_wrapper(&path),
-            };
-            if own {
+            if is_own_bin_entry(&path) {
                 fs::remove_file(&path).map_err(|e| format!("{} löschen: {e}", path.display()))?;
             }
         }
@@ -539,6 +533,16 @@ fn is_own_wrapper(path: &Path) -> bool {
     fs::read_to_string(path).is_ok_and(|s| s.starts_with(WRAPPER_HEADER))
 }
 
+/// hanko put this into `bin/`: a wrapper, the link to its own binary, or a temp file of them.
+pub(crate) fn is_own_bin_entry(path: &Path) -> bool {
+    match path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().as_str() {
+        "gh" | "glab" => is_own_wrapper(path),
+        "hanko" => fs::read_link(path).is_ok_and(|t| t.file_name().is_some_and(|n| n == "hanko" || n == "hanko-app")),
+        // Left over from an interrupted `write_atomic`.
+        n => (n.starts_with(".gh.tmp-") || n.starts_with(".glab.tmp-")) && is_own_wrapper(path),
+    }
+}
+
 fn ensure_private_dir(dir: &Path) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("{} anlegen: {e}", dir.display()))?;
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| format!("{}: {e}", dir.display()))
@@ -566,10 +570,12 @@ fn shell_path(p: &Path, home: &Path) -> String {
 pub fn render_map(profiles: &[Profile], home: &Path) -> String {
     let mut rows: Vec<(String, &str, &str)> = vec![];
     for p in profiles {
-        let Ok(abs) = paths::expand_tilde_with(&p.directory, home) else { continue };
-        let mut dirs = vec![abs.to_string_lossy().into_owned()];
-        if let Ok(real) = fs::canonicalize(&abs) {
-            dirs.push(real.to_string_lossy().into_owned());
+        let mut dirs = vec![];
+        for abs in p.directories().filter_map(|d| paths::expand_tilde_with(d, home).ok()) {
+            dirs.push(abs.to_string_lossy().into_owned());
+            if let Ok(real) = fs::canonicalize(&abs) {
+                dirs.push(real.to_string_lossy().into_owned());
+            }
         }
         // Validated hostnames: no tabs, newlines or shell syntax.
         let host = match p.forge {
@@ -678,9 +684,17 @@ pub fn with_block(text: &str, line: Option<&str>) -> Result<String, String> {
 
 /// gh sends `GH_ENTERPRISE_TOKEN` to every server that is not GitHub's own cloud, so one
 /// pasted link (`gh pr view https://evil.example/…`) would hand the token to a stranger.
-/// Defines `guard "$@"`: exits if an argument or `GH_REPO` names a server other than `$host`.
+/// Defines `guard "$@"`: exits if an argument or `GH_REPO` names a server other than `$host`,
+/// and `credential "$@"`: the same for the host git asks `gh auth git-credential` about.
 /// Values of pure text flags (`--body`, `--title`, …) may contain any link. Foreign git
 /// remotes need no check: gh ignores them because of `GH_HOST`.
+///
+/// The arguments are read the way gh reads them: `names` finds the subcommand like cobra
+/// does, `flags`, `BOOLS` and `VALUES` say which flags take a value (from `gh help reference`
+/// of gh 2.107). Where gh expects a repo, any `HOST/OWNER/REPO` counts. Where it expects
+/// branches, paths or search terms, only URLs do. Commands not listed (newer gh) are checked
+/// for URLs and `HOST/OWNER/REPO` with a dot; after a flag not listed, the next argument is
+/// checked both as its value and as an argument of its own.
 /// Not covered: hosts hidden in gh aliases and extensions.
 const HOST_GUARD: &str = r#"lower() { printf '%s' "$1" | LC_ALL=C /usr/bin/tr 'A-Z' 'a-z'; }
 foreign() { # [user@]host[:port]; github.com and *.ghe.com never get the enterprise token
@@ -699,49 +713,306 @@ foreign_url() { # scheme://host/… or user@host:path
     *) return 1 ;;
   esac
 }
-foreign_repo() { # URL or HOST/OWNER/REPO
+foreign_repo() { # URL, HOST/OWNER/REPO or HOST:path (`gh repo clone` reads any colon as ssh)
   case "$1" in
-    *://*|*@*:*) foreign_url "$1" ;;
+    *:*)
+      case "$1" in *://*)
+        case "${1%%://*}" in *[!a-zA-Z0-9+.-]*) ;; *) foreign_url "$1"; return ;; esac ;;
+      esac
+      foreign "${1%%[/:]*}" ;;
     */*/*) foreign "${1%%/*}" ;;
     *) return 1 ;;
+  esac
+}
+foreign_arg() { # purpose unknown: URL, or HOST/OWNER/REPO (a dot tells a server from a local path)
+  if foreign_url "$1"; then return 0; fi
+  case "$1" in
+    .*|/*|*/*/*/*) return 1 ;;
+    *.*/*/*) case "${1%%/*}" in *[[:space:]=\(\"\']*) return 1 ;; esac; foreign "${1%%/*}" ;;
+    *) return 1 ;;
+  esac
+}
+# Long flags that mean the same in every command; the others are in `kind`.
+BOOLS=' accept-cascading-deletion-of-private-forks accept-visibility-change-consequences actions active add-readme admin all all-interfaces allow-escape-sequences allow-forking allow-hidden-dirs allow-update-branch allow-write answered approve archived auto blame bundle-from-oci checkout cleanup-tag clear clipboard clobber clone compact config conflict-status create-if-none debug default default-branch-only default-permissions delete delete-branch delete-branch-on-merge delete-last deny-self-hosted-runners detach disable-auto disable-issues disable-wiki draft drafts dry-run edit edit-last editor enable-advanced-security enable-auto-merge enable-discussions enable-issues enable-merge-commit enable-projects enable-rebase-merge enable-secret-scanning enable-secret-scanning-push-protection enable-squash-merge enable-wiki exclude-drafts exclude-pre-releases exit-status expand expiring fail-fast fail-on-no-commits failed files fill fill-first fill-verbose fix follow force fork from-local full generate-notes help include include-all-branches include-content include-prs insecure-storage insiders internal latest list locked log log-failed merge merged name-only no-archived no-assignee no-browser no-label no-maintainer-edit no-milestone no-project no-public-good no-refresh no-repos-selected no-revoke no-store no-upstream notes-from-tag numeric paginate parents patch prerelease private projects public push raw rebase recurse-submodules recursive releases remove-milestone remove-parent remove-type request-changes required reset-scopes secret settings show-token silent single-column skip-existing skip-ssh-key slurp squash succeed-on-no-caches undo unpin unset upstream verbose verify-only verify-tag view watch web wiki with-token yaml yes '
+VALUES=' add add-assignee add-blocked-by add-blocking add-label add-project add-reviewer add-sub-issue add-topic after agent app archive assignee attach attempt author author-date author-email author-name base blocked-by blocking body-file branch bundle cache category cert-identity cert-identity-regex cert-oidc-issuer checks codespace color commenter committer committer-date committer-email committer-name count created custom-agent custom-trusted-root data-type date days debug-file default-branch devcontainer-path digest-alg dir discussion-category display-name duplicate-of env env-file event exclude extension field field-id filename filter followers fork-name forks format from-file git-protocol gitignore good-first-issues hash hash-algorithm head header help-wanted-issues id idle-timeout include-forks input interactions interval involves iteration-id job key label language license limit location machine match match-head-commit mention mentions merged-at method milestone name notes-file notes-start-tag number number-topics order org output owner page parent pattern pin precompiled predicate-type preview profile project project-id query raw-field reactions reason recover ref remote-name remove-assignee remove-blocked-by remove-blocking remove-label remove-project remove-reviewer remove-scopes remove-sub-issue remove-topic repo-owner repos resource restore-version retention-period review review-requested reviewed-by reviewer scope scopes search-type server-port signer-digest signer-repo signer-workflow single-select-option-id single-select-options size sort source-digest source-owner source-ref squash-merge-commit-message stars state subscription tag target target-owner team team-mentions timeout topic tree tuf-root tuf-url type updated upstream-remote-name url value version visibility workflow worktree '
+flags() { # short flags of `gh $cmd $sub`: fb without a value, ft with text, fv with another value
+  fb= ft= fv=
+  case "$cmd:$sub" in
+    agent-task:create) fb= ft= fv=Fab ;;
+    agent-task:list|extension:search|project:list|search:code|search:commits|search:issues|search:repos) fb=w ft=q fv=Lt ;;
+    agent-task:view|issue:artifact:view|project:view|release:view|repo:autolink:list) fb=w ft=q fv=t ;;
+    alias:set|extension:browse) fb=s ft= fv= ;;
+    api:) fb=i ft=q fv=FHXfpt ;;
+    attestation:download) fb= ft= fv=Ldo ;;
+    attestation:verify) fb= ft=q fv=Lbdiot ;;
+    auth:login) fb=cw ft= fv=ps ;;
+    auth:logout|auth:switch|auth:token|repo:clone) fb= ft= fv=u ;;
+    auth:refresh) fb=c ft= fv=rs ;;
+    auth:setup-git|label:clone|skill:install) fb=f ft= fv= ;;
+    auth:status) fb=at ft= fv= ;;
+    browse:) fb=anprswc ft= fv=b ;;
+    cache:delete) fb=a ft= fv=r ;;
+    cache:list) fb= ft=q fv=LOSkrt ;;
+    codespace:code) fb=w ft= fv=c ;;
+    codespace:cp) fb=er ft= fv=cp ;;
+    codespace:create) fb=sw ft= fv=bdlm ;;
+    codespace:delete) fb=f ft= fv=cou ;;
+    codespace:edit) fb= ft= fv=cdm ;;
+    codespace:jupyter|codespace:rebuild) fb= ft= fv=c ;;
+    codespace:list) fb=w ft=q fv=Lotu ;;
+    codespace:logs) fb=f ft= fv=c ;;
+    codespace:ports|codespace:view) fb= ft=q fv=ct ;;
+    codespace:ssh) fb=d ft= fv=c ;;
+    codespace:stop) fb= ft= fv=cou ;;
+    completion:) fb= ft= fv=s ;;
+    discussion:comment|issue:artifact:create|issue:artifact:edit) fb= ft=b fv=F ;;
+    discussion:create) fb= ft=bt fv=Fcl ;;
+    discussion:edit) fb= ft=bt fv=Fc ;;
+    discussion:list) fb=w ft=Sq fv=ALclst ;;
+    discussion:view) fb=cw ft=q fv=Lt ;;
+    event:listen|event:subscription:create|event:subscription:view|issue:status|project:close|project:copy|project:create|project:delete|project:field-create|project:field-delete|project:item-add|project:item-archive|project:item-create|project:item-delete|project:item-edit|project:mark-template|release:verify|release:verify-asset|repo:autolink:view|repo:deploy-key:list|repo:read-dir|skill:list) fb= ft=q fv=t ;;
+    event:subscription:list|issue:artifact:list|project:field-list|project:item-list|skill:search) fb= ft=q fv=Lt ;;
+    gist:create) fb=pw ft=d fv=f ;;
+    gist:edit) fb= ft=d fv=afr ;;
+    gist:list|org:list) fb= ft= fv=L ;;
+    gist:view) fb=rw ft= fv=f ;;
+    gpg-key:add|ssh-key:add) fb= ft=t fv= ;;
+    gpg-key:delete|release:delete|release:delete-asset|repo:archive|repo:rename|repo:unarchive|ssh-key:delete) fb=y ft= fv= ;;
+    issue:artifact:download) fb= ft= fv=DO ;;
+    issue:close) fb= ft=c fv=r ;;
+    issue:comment|pr:comment) fb=ew ft=b fv=F ;;
+    issue:create) fb=ew ft=bt fv=FTalmp ;;
+    issue:develop) fb=cl ft= fv=bn ;;
+    issue:edit) fb= ft=bt fv=Fm ;;
+    issue:list) fb=w ft=Sq fv=ALalmst ;;
+    issue:lock|pr:lock) fb= ft= fv=r ;;
+    issue:reopen|pr:reopen) fb= ft=c fv= ;;
+    issue:view|pr:view) fb=cw ft=q fv=t ;;
+    label:create) fb=f ft=d fv=c ;;
+    label:edit) fb= ft=d fv=cn ;;
+    label:list) fb=w ft=Sq fv=Lt ;;
+    pr:checkout) fb=f ft= fv=b ;;
+    pr:checks) fb=w ft=q fv=it ;;
+    pr:close) fb=d ft=c fv= ;;
+    pr:create) fb=defw ft=bt fv=BFHTalmpr ;;
+    pr:diff) fb=w ft= fv=e ;;
+    pr:edit) fb= ft=bt fv=BFm ;;
+    pr:list) fb=dw ft=Sq fv=ABHLalst ;;
+    pr:merge) fb=dmrs ft=bt fv=AF ;;
+    pr:revert) fb=d ft=bt fv=F ;;
+    pr:review) fb=acr ft=b fv=F ;;
+    pr:status) fb=c ft=q fv=t ;;
+    project:edit) fb= ft=dq fv=t ;;
+    project:link|project:unlink) fb= ft= fv=T ;;
+    release:create) fb=dp ft=nt fv=F ;;
+    release:download) fb= ft= fv=ADOp ;;
+    release:edit) fb= ft=nt fv=F ;;
+    release:list) fb= ft=q fv=LOt ;;
+    repo:autolink:create) fb=n ft= fv= ;;
+    repo:create) fb=c ft=dh fv=glrst ;;
+    repo:deploy-key:add) fb=w ft=t fv= ;;
+    repo:edit) fb= ft=dh fv= ;;
+    repo:license:view|ruleset:check) fb=w ft= fv= ;;
+    repo:list) fb= ft=q fv=Llt ;;
+    repo:read-file) fb= ft=q fv=ot ;;
+    repo:set-default) fb=uv ft= fv= ;;
+    repo:sync) fb= ft= fv=b ;;
+    repo:view) fb=w ft=q fv=bt ;;
+    ruleset:list) fb=pw ft= fv=Lo ;;
+    ruleset:view) fb=pw ft= fv=o ;;
+    run:download) fb= ft= fv=Dnp ;;
+    run:list) fb=a ft=q fv=Lbcestuw ;;
+    run:rerun) fb=d ft= fv=j ;;
+    run:view) fb=vw ft=q fv=ajt ;;
+    run:watch) fb= ft= fv=i ;;
+    search:prs) fb=w ft=q fv=BHLt ;;
+    secret:delete) fb=u ft= fv=aeo ;;
+    secret:list) fb=u ft=q fv=aeot ;;
+    secret:set) fb=u ft=b fv=aeforv ;;
+    status:|variable:delete) fb= ft= fv=eo ;;
+    variable:get|variable:list) fb= ft=q fv=eot ;;
+    variable:set) fb= ft=b fv=eforv ;;
+    workflow:list) fb=a ft=q fv=Lt ;;
+    workflow:run) fb= ft= fv=Ffr ;;
+    workflow:view) fb=wy ft= fv=r ;;
+  esac
+}
+kind() { # what the flag $1 takes: k=repo|host|text|val|bool, empty if unknown
+  k=
+  case "$1" in
+    -R|--repo) k=repo; return ;;
+    --hostname) k=host; return ;;
+  esac
+  case "$cmd:$sub:$1" in
+    auth:*:-h) k=host ;;
+    config:*:-h) k=val ;;
+    repo:create:-p|repo:create:--template|repo:sync:-s|repo:sync:--source|issue:develop:--branch-repo) k=repo ;;
+    alias:set:--shell|browse::--commit|codespace:create:--status|copilot::--remove|discussion:view:--comments|issue:view:--comments|pr:view:--comments|pr:review:--comment|project:list:--closed|repo:edit:--template|repo:fork:--remote|repo:list:--source|secret:*:--user|workflow:run:--json) k=bool ;;
+    *:--body|*:--title|*:--notes|*:--description|*:--desc|*:--homepage|*:--comment|*:--subject|*:--text|*:--search|*:--query|*:--jq|*:--readme) k=text ;;
+    *:--closed|*:--comments|*:--commit|*:--json|*:--remote|*:--remove|*:--shell|*:--source|*:--status|*:--template|*:--user) k=val ;;
+    *:--*)
+      case "$BOOLS" in *" ${1#--} "*) k=bool; return ;; esac
+      case "$VALUES" in *" ${1#--} "*) k=val ;; esac ;;
+    *)
+      case "$fb" in *"${1#-}"*) k=bool; return ;; esac
+      case "$ft" in *"${1#-}"*) k=text; return ;; esac
+      case "$fv" in *"${1#-}"*) k=val ;; esac ;;
+  esac
+}
+names() { # cmd and sub as gh finds them; at: their positions. Before them, flags take the next argument.
+  cmd=; sub=; at=; skip=; more=1; i=0
+  for a in "$@"; do
+    i=$((i+1))
+    if [ -n "$skip" ]; then skip=; continue; fi
+    case "$a" in
+      --) break ;;
+      --help|--*=*|-=|'') ;;
+      --*|-?) skip=1 ;;
+      -*) ;;
+      *)
+        if [ -z "$cmd" ]; then cmd=$a; elif [ -z "$sub" ]; then sub=$a; else sub=$sub:$a; fi
+        at="$at $i "
+        case "$cmd" in
+          agent-tasks|agent|agents) cmd=agent-task ;;
+          at) cmd=attestation ;;
+          cs) cmd=codespace ;;
+          extensions|ext) cmd=extension ;;
+          rs) cmd=ruleset ;;
+          skills) cmd=skill ;;
+          co) cmd=pr; sub=checkout; break ;;
+        esac
+        case "$sub" in
+          ls) sub=list ;; new) sub=create ;; *:ls) sub=${sub%:ls}:list ;; *:new) sub=${sub%:new}:create ;;
+        esac
+        case "$cmd:$sub" in
+          pr:co) sub=checkout ;;
+          skill:add) sub=install ;;
+          skill:show) sub=preview ;;
+          secret:remove|variable:remove) sub=delete ;;
+        esac
+        case "$cmd:$sub" in
+          agent-task:|alias:|attestation:|auth:|cache:|codespace:|config:|discussion:|event:|extension:|gist:|gpg-key:|issue:|label:|org:|pr:|preview:|project:|release:|repo:|ruleset:|run:|search:|secret:|skill:|ssh-key:|variable:|workflow:) ;;
+          repo:autolink|repo:deploy-key|repo:gitignore|repo:license|issue:artifact|event:subscription) ;;
+          *) break ;; # no subcommand below this
+        esac ;;
+    esac
+  done
+}
+set_mode() { # arguments of `gh $cmd $sub`: repo (all), first (only the first), url (never a repo), text, any (unknown)
+  mode=any
+  case "$cmd:$sub" in
+    repo:clone|repo:fork|skill:install|skill:preview) mode=first ;;
+    repo:archive|repo:create|repo:delete|repo:edit|repo:set-default|repo:sync|repo:unarchive|repo:view|label:clone|issue:transfer|extension:install) mode=repo ;;
+    repo:autolink:create) mode=text ;;
+    repo:list|repo:rename|repo:read-dir|repo:read-file|repo:autolink*|repo:deploy-key*|repo:gitignore*|repo:license*) mode=url ;;
+    issue:artifact*|issue:create|issue:list|issue:status|issue:close|issue:comment|issue:delete|issue:develop|issue:edit|issue:lock|issue:pin|issue:reopen|issue:unlock|issue:unpin|issue:view) mode=url ;;
+    label:create|label:list|label:delete|label:edit) mode=url ;;
+    extension:browse|extension:create|extension:list|extension:remove|extension:uninstall|extension:search|extension:upgrade) mode=url ;;
+    skill:list|skill:publish|skill:search|skill:update) mode=url ;;
+    agent-task:*|alias:*|api:*|attestation:*|auth:*|browse:*|cache:*|codespace:*|completion:*|config:*|copilot:*|discussion:*|event:*|gist:*|gpg-key:*|licenses:*|org:*|pr:*|preview:*|project:*|release:*|ruleset:*|run:*|search:*|secret:*|ssh-key:*|status:*|variable:*|workflow:*) mode=url ;;
   esac
 }
 refuse() {
   printf 'hanko: %s ist nicht der Server dieses Ordners (%s). gh würde das Token dorthin schicken, deshalb abgebrochen.\n' "$(printf '%s' "$other" | LC_ALL=C /usr/bin/tr -d '\000-\037\177')" "$host" >&2
   exit 1
 }
+check() { # $1: repo, host, text, val, url or any
+  case "$1" in
+    repo) if foreign_repo "$2"; then refuse; fi ;;
+    host) if foreign "$2"; then refuse; fi ;;
+    url) if foreign_url "$2"; then refuse; fi ;;
+    any) if foreign_arg "$2"; then refuse; fi ;;
+    val) if [ "$mode" = any ]; then check any "$2"; else check url "$2"; fi ;;
+  esac
+}
+loose() { # value of a flag not known here
+  case "$mode" in url|text) check url "$1" ;; *) check any "$1" ;; esac
+}
+word() { # an argument that is no flag
+  case "$mode" in
+    text) return ;;
+    url|any) check "$mode" "$1"; return ;;
+    first)
+      # Then comes a local folder, git flags or a skill.
+      if [ "$left" = 0 ]; then check url "$1"; return; fi
+      left=$((left-1)) ;;
+  esac
+  case "$1" in .*|/*) check url "$1"; return ;; esac
+  case "$cmd:$sub" in
+    skill:install) check url "$1"; if [ -z "$held" ] && foreign_repo "$1"; then held=$1; fi ;; # `--from-local` may follow
+    *) check repo "$1" ;;
+  esac
+}
+unknown() { # a flag not known here: the next argument may be its value
+  open=1
+  if [ "$left" != 0 ]; then left=$((left+1)); fi
+}
 guard() {
-  if foreign_repo "${GH_REPO-}"; then refuse; fi
-  cmd=${1-}; next=
+  check repo "${GH_REPO-}"
+  names "$@"; flags; set_mode
+  # next: kind of the value to come. open: the last flag may take a value, so what looks
+  # like a flag now may be one (guess=1). left: words of which one is the repo (mode first).
+  next=; guess=; open=; words=; held=; folder=; left=1; i=0
   for a in "$@"; do
-    was=$next; next=
-    case "$was" in
-      text) continue ;;
-      repo) if foreign_repo "$a"; then refuse; fi; continue ;;
-      host) if foreign "$a"; then refuse; fi; continue ;;
-    esac
+    i=$((i+1))
+    case "$at" in *" $i "*) continue ;; esac
+    if [ -n "$next" ]; then
+      case "$guess:$a" in
+        1:-?*) next=; open=1 ;;
+        1:*) check "$next" "$a"; next=; word "$a"; continue ;;
+        *) check "$next" "$a"; next=; continue ;;
+      esac
+    fi
+    if [ -n "$words" ]; then word "$a"; continue; fi
+    guess=$open; open=
     case "$a" in
-      --repo) next=repo ;;
-      --repo=*) if foreign_repo "${a#*=}"; then refuse; fi ;;
-      --hostname) next=host ;;
-      --hostname=*) if foreign "${a#*=}"; then refuse; fi ;;
-      --body|--title|--notes|--description|--homepage) next=text ;;
-      --body=*|--title=*|--notes=*|--description=*|--homepage=*) ;;
-      --*=*) if foreign_url "${a#*=}"; then refuse; fi ;;
-      --*) ;;
-      -h) if [ "$cmd" = auth ]; then next=host; fi ;;
-      -R|-[a-zA-Z]R) next=repo ;;
-      -R*|-[a-zA-Z]R*) v=${a#*R}; if foreign_repo "${v#=}"; then refuse; fi ;;
-      -?*) v=${a#-?}; if foreign_url "${v#=}"; then refuse; fi ;;
-      *)
-        if foreign_url "$a"; then refuse; fi
-        # `gh repo view HOST/OWNER/REPO`; the dot tells a server from a local path.
-        case "$cmd:$a" in
-          repo:.*|repo:/*) ;;
-          repo:*/*/*) case "${a%%/*}" in *.*) if foreign_repo "$a"; then refuse; fi ;; esac ;;
-        esac ;;
+      --) if [ -z "$guess" ]; then words=1; fi ;;
+      --from-local|--from-local=*)
+        case "$guess:$a" in :--from-local|:*=1|:*=[tT]|:*=true|:*=TRUE|:*=True) folder=1 ;; *) folder= ;; esac ;;
+      --*=*) kind "${a%%=*}"; case "$k" in ''|bool) loose "${a#*=}" ;; *) check "$k" "${a#*=}" ;; esac ;;
+      --*) kind "$a"; case "$k" in '') unknown ;; bool) ;; *) next=$k ;; esac ;;
+      -?*)
+        rest=${a#-}
+        while [ -n "$rest" ]; do # combined short flags: `-cwR REPO`, `-cwRREPO`
+          f=${rest%"${rest#?}"}; rest=${rest#?}; kind "-$f"
+          case "$k" in
+            bool) case "$rest" in =*) rest= ;; esac ;;
+            '')
+              # The rest may be its value, or more flags up to `-R`.
+              unknown; loose "${rest#=}"
+              case "${rest%%R*}" in
+                "$rest"|*[!a-zA-Z]*) ;;
+                *) v=${rest#*R}
+                  case "$v" in '') next=repo; guess=1; open= ;; *[[:space:]]*) ;; *) check repo "${v#=}" ;; esac ;;
+              esac
+              rest= ;;
+            *) if [ -n "$rest" ]; then check "$k" "${rest#=}"; else next=$k; fi; rest= ;;
+          esac
+        done ;;
+      *) word "$a" ;;
     esac
   done
+  if [ -n "$held" ] && [ -z "$folder" ]; then check repo "$held"; fi
+}
+credential() { # git names the server on stdin. For a foreign one: no answer, git asks elsewhere.
+  if [ "$cmd:$sub" != auth:git-credential ]; then return; fi
+  for a in "$@"; do case "$a" in store|erase) return ;; esac; done # gh ignores these
+  asked=
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [ -z "$line" ]; then break; fi
+    case "$line" in
+      host=*)
+        h=$(lower "${line#host=}")
+        case "$h" in *[!a-z0-9.:-]*) exit 1 ;; esac
+        if [ "${h%%:*}" != "gist.$host" ] && foreign "$h"; then exit 1; fi ;;
+      url=*) exit 1 ;; # git never sends it
+    esac
+    asked="$asked$line
+"
+  done
+  exec <<EOF
+$asked
+EOF
 }
 "#;
 
@@ -769,7 +1040,7 @@ pub fn wrapper_script_with(forge: Forge, real: Option<&Path>, base: &Path, secur
 if [ "$profile" != {NONE} ] && token="$({sec} find-generic-password -s {svc} -a "$profile" -w{kc} 2>/dev/null)" && [ -n "$token" ]; then
   case "$host" in
     ""|github.com|*.ghe.com) GH_TOKEN=$token; export GH_TOKEN ;;
-    *) guard "$@"; GH_ENTERPRISE_TOKEN=$token GH_HOST=$host; export GH_ENTERPRISE_TOKEN GH_HOST ;;
+    *) guard "$@"; credential "$@"; GH_ENTERPRISE_TOKEN=$token GH_HOST=$host; export GH_ENTERPRISE_TOKEN GH_HOST ;;
   esac
 fi
 # Without a login here gh would still hand out the global token from the keychain.
@@ -792,12 +1063,20 @@ unset token
 # Änderungen werden überschrieben.
 base={base}
 here="$(pwd -P 2>/dev/null || pwd)/"
+# Worktree (oder Submodul): Es zählt wie bei git der Ordner des Haupt-Repos, sonst der aktuelle.
+# Ein gesetztes GIT_DIR (Hooks) zählt mit Absicht: gh und glab arbeiten dann mit demselben Repo.
+gitdir="$(git rev-parse --absolute-git-dir 2>/dev/null)"
+case "$here" in "${{gitdir%/.git}}/"*) gitdir= ;; esac
 profile={NONE}
 host=
-if [ -r "$base/folders.tsv" ]; then
+pick() {{
   while IFS='	' read -r folder id host; do
-    case "$here" in "$folder"*) profile=$id; break ;; esac
+    case "$1" in "$folder"*) profile=$id; return ;; esac
   done < "$base/folders.tsv"
+}}
+if [ -r "$base/folders.tsv" ]; then
+  if [ -n "$gitdir" ]; then pick "$gitdir/"; fi
+  if [ "$profile" = {NONE} ]; then pick "$here"; fi
 fi
 if [ "$profile" = {NONE} ] && [ "$1" = auth ] && [ "$2" = login ]; then
   echo "hanko: {tool}-Anmeldungen gelten nur pro Ordner. Bitte in hanko oder in einem Ordner aus hanko anmelden." >&2
@@ -825,6 +1104,7 @@ mod tests {
             forge: None,
             forge_host: None,
             config_file: None,
+            linked: vec![],
         }
     }
 
@@ -1075,6 +1355,39 @@ mod tests {
         assert_eq!(outside, format!("{}/cli/none/gh|repo view", base.display()));
         let (code, out) = run(tmp.path(), &["auth", "login"]);
         assert_eq!((code, out.as_str()), (Some(1), ""), "login outside folders is refused");
+
+        // A worktree belongs to its main repo's folder, like git's `gitdir:` rules see it,
+        // even if it lies in another folder. A plain repo and a folder without one: by path.
+        let git = |dir: &Path, args: &[&str]| {
+            let id = ["-c", "user.name=T", "-c", "user.email=t@x", "-c", "commit.gpgsign=false"];
+            assert!(std::process::Command::new("/usr/bin/git").args(id).args(args).current_dir(dir).output().unwrap().status.success(), "{args:?}");
+        };
+        let privat = kunde.parent().unwrap().join("privat");
+        let free = fs::canonicalize(tmp.path()).unwrap().join("free");
+        for d in [&privat, &free] {
+            fs::create_dir_all(d).unwrap();
+            git(d, &["init", "-q"]);
+            git(d, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        }
+        git(&work, &["init", "-q"]);
+        git(&work, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        fs::write(base.join("folders.tsv"), format!("{}/\tid-kunde\n{}/\tid-privat\n", kunde.display(), privat.display())).unwrap();
+        let add = |repo: &Path, at: PathBuf| {
+            git(repo, &["worktree", "add", "-q", "--detach", &at.to_string_lossy()]);
+            fs::create_dir_all(at.join("sub")).unwrap();
+            at
+        };
+        let picked = |dir: &Path| run(dir, &[]).1.trim_end_matches('|').strip_prefix(&format!("{}/cli/", base.display())).unwrap().to_string();
+        let outside = add(&work, free.parent().unwrap().join("wt"));
+        assert_eq!(picked(&outside), "id-kunde/gh");
+        assert_eq!(picked(&outside.join("sub")), "id-kunde/gh");
+        assert_eq!(picked(&add(&work, privat.join("wt"))), "id-kunde/gh", "in another folder");
+        assert_eq!(picked(&add(&free, kunde.join("wt"))), "id-kunde/gh", "main repo in no folder: by path");
+        assert_eq!((picked(&work), picked(&privat), picked(&free)), ("id-kunde/gh".into(), "id-privat/gh".into(), "none/gh".into()));
+        // A folder of its own inside a plain repo keeps going by path.
+        fs::create_dir_all(work.join("sub")).unwrap();
+        fs::write(base.join("folders.tsv"), format!("{0}/repo/sub/\tid-sub\n{0}/\tid-kunde\n", kunde.display())).unwrap();
+        assert_eq!((picked(&work.join("sub")), picked(&work)), ("id-sub/gh".into(), "id-kunde/gh".into()));
     }
 
     /// gh gets the folder's own token from hanko's keychain entry: GH_TOKEN for
@@ -1144,6 +1457,73 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             &["repo", "clone", "git@evil.example:o/r.git"],
             &["repo", "clone", "ssh://git@evil.example:22/o/r.git"],
             &["repo", "view", "evil.example/o/r"],
+            &["repo", "create", "x", "--template=evil.example/o/r"],
+            &["repo", "create", "x", "--template", "evil.example/o/r"],
+            &["repo", "create", "x", "-pevil.example/o/r"],
+            &["repo", "create", "x", "-pRgithub.com/o/r"],
+            &["repo", "sync", "--source=evil.example/o/r"],
+            &["label", "clone", "evil.example/o/r"],
+            &["label", "clone", "Evil.example:8443/o/r"],
+            &["issue", "transfer", "1", "evil.example/o/r"],
+            &["issue", "develop", "1", "--branch-repo=evil.example/o/r"],
+            &["extension", "install", "evil.example/o/gh-x"],
+            &["pr", "view", "1", "-cwR", "evil.example/o/r"],
+            &["pr", "view", "1", "-cwRevil.example/o/r"],
+            &["pr", "view", "1", "-cwRhttps://evil.example/o/r"],
+            // No dot in the name: a server all the same where gh expects a repo.
+            &["repo", "view", "evil/o/r"],
+            &["repo", "view", "-b", "main", "evil/o/r"],
+            &["repo", "view", "-wbmain", "evil/o/r"],
+            &["repo", "view", "--", "evil/o/r"],
+            &["repo", "clone", "evil/o/r", "dir"],
+            &["repo", "clone", "-u", "up", "evil/o/r"],
+            &["repo", "clone", "--neu", "wert", "evil.example/o/r"],
+            &["repo", "fork", "evil/o/r", "--", "--depth", "1"],
+            &["repo", "edit", "--template", "evil/o/r"],
+            &["repo", "set-default", "-u", "evil/o/r"],
+            &["repo", "new", "x", "--template=evil/o/r"],
+            &["repo", "create", "x", "-cpevil/o/r"],
+            &["repo", "sync", "-s", "evil/o/r"],
+            &["repo", "sync", "-bmain", "-sevil/o/r"],
+            &["label", "clone", "-f", "evil/o/r"],
+            &["label", "-R", "o/r", "clone", "evil/o/r"],
+            &["issue", "transfer", "1", "evil/o/r"],
+            &["issue", "develop", "1", "--branch-repo", "evil/o/r"],
+            &["ext", "install", "evil/o/gh-x"],
+            &["skills", "add", "evil/o/r", "name"],
+            &["pr", "view", "1", "-R", "evil/o/r"],
+            &["pr", "view", "1", "-cwRevil/o/r"],
+            &["neu", "evil.example/o/r"],
+            &["neu", "--source", "evil.example/o/r"],
+            // A flag's value that looks like combined flags ending in -R.
+            &["issue", "list", "-lHR", "-R", "evil.example/o/r"],
+            &["issue", "list", "-lHR", "--repo", "evil/o/r"],
+            &["pr", "list", "-AFOOR", "-R", "evil.example/o/r"],
+            &["neu", "x", "-lHR", "-R", "evil.example/o/r"],
+            // A flag as the value of another one.
+            &["pr", "list", "--label", "-b", "-R", "evil/o/r"],
+            &["pr", "list", "--neu", "-b", "-R", "evil/o/r"],
+            &["pr", "list", "--neu", "--", "-R", "evil/o/r"],
+            &["pr", "view", "--neu", "--title", "https://evil.example/o/r/pull/1"],
+            // Flags before the subcommand take the next word, as in gh.
+            &["repo", "--branch", "list", "view", "evil.example/o/r"],
+            &["repo", "-b", "main", "view", "evil/o/r"],
+            &["repo", "--web", "list", "view", "evil/o/r"],
+            &["-b", "pr", "repo", "view", "evil/o/r"],
+            &["-R", "evil/o/r", "pr", "view", "1"],
+            &["pr", "-cwR", "view", "evil/o/r"],
+            // gh repo clone reads any colon as an ssh address.
+            &["repo", "clone", "evil.example:o/r"],
+            &["repo", "clone", "evil:o/r"],
+            &["repo", "clone", "evil.example/o:r"],
+            &["repo", "clone", "a+b@evil.example:o/r"],
+            &["repo", "clone", "evil.example:x://o/r"],
+            &["repo", "clone", "evil.example:/o/r"],
+            &["repo", "clone", "--neu", "o/r", "evil/o/r"],
+            &["skill", "install", "evil/o/r", "--from-local=false"],
+            &["skill", "install", "evil/o/r", "--dir", "--from-local"],
+            &["skill", "install", "https://evil.example/o/r"],
+            &["issue", "comment", "https://evil.example/o/r/issues/1", "-b", "x"],
         ];
         for args in refused {
             assert_eq!(call(&c, args, None), (Some(1), String::new()), "{args:?}");
@@ -1161,10 +1541,97 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             &["pr", "create", "--title", "x", "--body", "https://docs.example/x"],
             &["pr", "create", "-b", "siehe https://docs.example/x"],
             &["release", "upload", "v1", "my.app/Contents/x"],
+            &["label", "clone", "ghe.firma.de/o/r"],
+            &["label", "clone", "o/r.js"],
+            &["pr", "view", "1", "-cwRghe.firma.de/o/r"],
+            &["pr", "view", "1", "-cwR", "o/r"],
+            &["repo", "create", "x", "--template=ghe.firma.de/o/r"],
+            &["pr", "create", "-b", "siehe a.b/c/d"],
+            &["pr", "create", "-F", "./docs.v2/pr/text.md"],
+            &["workflow", "run", ".github/workflows/ci.yml", "-f", "path=a.b/c/d"],
+            &["search", "code", "a.b/c/d"],
+            &["api", "repos/o/r/contents/a.b"],
+            // Branches, folders and paths that only look like HOST/OWNER/REPO.
+            &["pr", "checkout", "v1.2/foo/bar"],
+            &["co", "v1.2/foo/bar"],
+            &["pr", "create", "--head", "v1.2/foo/bar", "-Bv1.3/foo/bar", "--base=v1.3/foo/bar"],
+            &["pr", "create", "-H", "v1.2/foo/bar"],
+            &["pr", "create", "-bFixRace in a/b/c"],
+            &["workflow", "run", "ci.yml", "--ref", "v1.2/foo/bar"],
+            &["browse", "docs.v2/a/b"],
+            &["repo", "view", "-b", "v1.2/foo/bar"],
+            &["repo", "view", "-wbv1.2/foo/bar", "o/r"],
+            &["repo", "clone", "o/r", "code.v2/a/b"],
+            &["repo", "clone", "o/r", "--", "--branch", "v1.2/foo/bar"],
+            &["repo", "create", "x", "--source", "a/b/c", "-hhttps://docs.example"],
+            &["repo", "read-file", "docs.v2/a/b"],
+            &["repo", "set-default", "ghe.firma.de/o/r"],
+            &["repo", "sync", "-bmain", "-sghe.firma.de/o/r"],
+            &["issue", "develop", "1", "-cn", "v1.2/foo/bar", "--worktree", "a/b/c"],
+            &["label", "clone", "-fRghe.firma.de/o/r", "o/r"],
+            &["skill", "install", "--from-local", "a/b/c"],
+            &["skill", "install", "a/b/c", "--from-local"],
+            &["skill", "install", "--from-local=true", "a/b/c"],
+            &["skill", "install", "o/r", "a.b/c/d"],
+            &["skill", "publish", "my.skills/foo/bar"],
+            &["ssh-key", "add", "my.keys/work/id.pub"],
+            &["gpg-key", "add", "my.keys/work/id.pub"],
+            &["discussion", "create", "--body-file", "docs.v2/pr/text.md"],
+            &["agent-task", "create", "-F", "docs.v2/pr/text.md"],
+            &["alias", "import", "my.conf/gh/alias.yml"],
+            &["issue", "list", "-lHR", "-R", "ghe.firma.de/o/r"],
+            &["pr", "create", "-HTimoRefactor/a/b"],
+            &["api", "-i", "-qTimoRefactor/a/b", "repos/o/r"],
+            &["browse", "-n", "-bTimoRefactor/a/b"],
+            &["pr", "create", "-BhotfixRelease/1.2/foo"],
+            &["repo", "-b", "v1.2/foo/bar", "view", "o/r"],
+            &["repo", "clone", "ghe.firma.de:o/r"],
+            &["repo", "clone", "git@ghe.firma.de:o/r.git"],
+            // Links in text.
+            &["pr", "comment", "1", "-b", "https://docs.example/x"],
+            &["pr", "close", "1", "-c", "https://docs.example/x"],
+            &["pr", "merge", "1", "-st", "https://docs.example/x"],
+            &["release", "create", "v1", "-n", "https://docs.example/x"],
+            &["repo", "autolink", "create", "T-", "https://jira.example/T-<num>"],
+            &["repo", "autolink", "new", "T-", "https://jira.example/T-<num>", "-n"],
         ];
         for args in allowed {
             assert_eq!(call(&c, args, None), (Some(0), "|tok-c|ghe.firma.de|".into()), "{args:?}");
         }
+        // git asks for a password: only for the folder's own server (and GitHub's cloud).
+        let cat = exe("cat-gh", r#"printf '%s|' "$GH_ENTERPRISE_TOKEN"; cat"#);
+        let cred = base.join("gh-cred");
+        fs::write(&cred, wrapper_script_with(Forge::Github, Some(&cat), &base, &sec, Some("/k"))).unwrap();
+        fs::set_permissions(&cred, fs::Permissions::from_mode(0o755)).unwrap();
+        let ask = |op: &str, input: &str| {
+            use std::io::Write;
+            let mut p = std::process::Command::new(&cred)
+                .args(["auth", "git-credential", op])
+                .current_dir(&c)
+                .env_remove("GH_REPO")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            p.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+            let o = p.wait_with_output().unwrap();
+            (o.status.code(), String::from_utf8_lossy(&o.stdout).trim_end().to_string())
+        };
+        for host in ["ghe.firma.de", "GHE.firma.de:8443", "gist.ghe.firma.de", "github.com"] {
+            let q = format!("protocol=https\nhost={host}\nwwwauth[]=Basic realm=\"$HOME `id`\"");
+            assert_eq!(ask("get", &format!("{q}\n")), (Some(0), format!("tok-c|{q}")));
+        }
+        for bad in [
+            "host=evil.example",
+            "host=evil.example/@ghe.firma.de",
+            "host=ghe.firma.de\nhost=evil.example",
+            "host=evil.example\r",
+            "url=https://evil.example/o/r",
+        ] {
+            assert_eq!(ask("get", &format!("protocol=https\n{bad}")), (Some(1), String::new()), "{bad:?}");
+        }
+        assert_eq!(ask("store", "host=evil.example\n").0, Some(0), "gh ignores store");
+
         // github.com folders: no guard, gh keeps GH_TOKEN to GitHub's cloud itself.
         assert_eq!(call(&a, &["pr", "view", "https://evil.example/o/r/pull/1"], None).0, Some(0));
 

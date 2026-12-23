@@ -3,11 +3,13 @@
 
 pub mod checks;
 pub mod cliscope;
+pub mod companions;
 pub mod forge;
 pub mod fsutil;
 pub mod gh;
 pub mod gitconfig;
 pub mod glab;
+pub mod instance;
 pub mod keychain;
 pub mod native;
 pub mod paths;

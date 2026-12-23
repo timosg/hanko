@@ -84,12 +84,12 @@ pub struct Hanko {
     /// `~/Library/Application Support/io.github.timosg.hanko` (see [`paths::data_dir`]).
     pub data_dir: PathBuf,
     pub home: PathBuf,
-    store: ProfileStore,
+    pub(crate) store: ProfileStore,
     scope: CliScope,
 }
 
 impl Hanko {
-    /// The data folder the desktop app uses.
+    /// With the data folder from [`paths::data_dir`].
     pub fn open() -> Result<Self, String> {
         Self::at(paths::data_dir()?)
     }
@@ -120,8 +120,9 @@ impl Hanko {
         GitConfigPaths { home: self.home.clone() }
     }
 
-    /// Runs `f` while holding the exclusive lock on the data folder.
-    fn locked<T>(&self, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    /// Runs `f` while holding the exclusive lock on the data folder. Not reentrant: calling a
+    /// public method of [`Hanko`] in `f` that locks as well (most do) would hang forever.
+    pub(crate) fn locked<T>(&self, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
         fs::create_dir_all(&self.data_dir).map_err(|e| format!("{} anlegen: {e}", self.data_dir.display()))?;
         let path = self.data_dir.join(".lock");
         let file = File::options().create(true).truncate(false).write(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -158,10 +159,18 @@ impl Hanko {
         if let Some(p) = all.iter().find(|p| p.id == query || p.name == query) {
             return Ok(p.clone());
         }
-        if let Some(dir) = self.normalize_dir(Path::new(query))
-            && let Some(p) = all.iter().find(|p| self.normalize_dir(Path::new(&p.directory)).as_ref() == Some(&dir))
-        {
-            return Ok(p.clone());
+        if let Some(dir) = self.normalize_dir(Path::new(query)) {
+            let is = |d: &String| self.normalize_dir(Path::new(d)).as_ref() == Some(&dir);
+            if let Some(p) = all.iter().find(|p| is(&p.directory)) {
+                return Ok(p.clone());
+            }
+            // Never stands for the whole folder: `hanko rm <companion>` would remove that.
+            if let Some(p) = all.iter().find(|p| p.linked.iter().any(is)) {
+                return Err(format!(
+                    "{query} gehört nur zusätzlich zu „{0}“\nZuordnung aufheben: hanko unlink {query}\nDen ganzen Ordner meinst du mit „{0}“.",
+                    p.name
+                ));
+            }
         }
         let names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
         Err(if names.is_empty() {
@@ -176,19 +185,32 @@ impl Hanko {
         Ok(self.folders_for(path)?.into_iter().next())
     }
 
-    /// Every managed folder that contains `path`, the most specific first.
+    /// Every managed folder that contains `path`, the most specific first. In a worktree the
+    /// main repo counts, as for git and the glab/gh wrappers, unless it is in no folder.
     pub fn folders_for(&self, path: &Path) -> Result<Vec<ProfileView>, String> {
-        let Some(target) = self.normalize_dir(path) else { return Ok(vec![]) };
-        let mut found: Vec<(usize, ProfileView)> = self
-            .profiles()?
-            .into_iter()
+        let Some(here) = self.normalize_dir(path) else { return Ok(vec![]) };
+        let views = self.profiles()?;
+        if let Some(git_dir) = self.git_dir(&here) {
+            let root = if git_dir.ends_with(".git") { git_dir.parent().unwrap_or(&git_dir) } else { &git_dir };
+            let found = if here.starts_with(root) { vec![] } else { self.containing(&views, &git_dir) };
+            if !found.is_empty() {
+                return Ok(found);
+            }
+        }
+        Ok(self.containing(&views, &here))
+    }
+
+    /// The folders `target` (a real path) lies in, linked ones included, the most specific first.
+    pub(crate) fn containing(&self, views: &[ProfileView], target: &Path) -> Vec<ProfileView> {
+        let mut found: Vec<(usize, ProfileView)> = views
+            .iter()
             .filter_map(|v| {
-                let dir = self.normalize_dir(Path::new(&v.profile.directory))?;
-                target.starts_with(&dir).then(|| (dir.as_os_str().len(), v))
+                let len = v.profile.directories().filter_map(|d| self.normalize_dir(Path::new(d))).filter(|d| target.starts_with(d)).map(|d| d.as_os_str().len()).max()?;
+                Some((len, v.clone()))
             })
             .collect();
         found.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
-        Ok(found.into_iter().map(|(_, v)| v).collect())
+        found.into_iter().map(|(_, v)| v).collect()
     }
 
     /// `path` is `dir` or inside it. Both may use `~`, relative parts or symlinks.
@@ -201,7 +223,7 @@ impl Hanko {
         matches!((self.normalize_dir(a), self.normalize_dir(Path::new(b))), (Some(x), Some(y)) if x == y)
     }
 
-    fn normalize_dir(&self, path: &Path) -> Option<PathBuf> {
+    pub(crate) fn normalize_dir(&self, path: &Path) -> Option<PathBuf> {
         paths::real_dir(&path.to_string_lossy(), &self.home)
     }
 
@@ -209,61 +231,65 @@ impl Hanko {
     /// a new one is not applied yet (see [`Hanko::apply`]). If the applied folder cannot be
     /// updated in `~/.gitconfig`, nothing changes.
     pub fn save_profile(&self, mut profile: Profile) -> Result<SaveResult, String> {
-        let g = self.git();
         self.locked(|| {
-            let (s, scope) = (&self.store, &self.scope);
             // The adopted identity file is only ever set by `adopt_rule`, never by a caller:
             // otherwise anyone could point git's writer at an arbitrary file (`~/.ssh/config`, …).
-            profile.config_file = match profile.id.as_str() {
-                "" => None,
-                id => s.get(id).ok().and_then(|o| o.config_file),
-            };
-            let entries = g.block_entries()?;
-            let was_applied = s.get(&profile.id).is_ok_and(|o| GitConfigPaths::is_applied_in(&entries, &o));
-            // Renamed and active: the new identity file must be free, checked before anything is stored.
-            if was_applied && profile.config_file.is_none() {
-                let draft = profiles::normalize(profile.clone(), &g.home)?;
-                let file = g.identity_file(&draft)?;
-                if file.exists() && !GitConfigPaths::is_managed_file(&file) {
-                    return Err(format!("{} existiert schon und wird nicht von hanko verwaltet. Bitte umbenennen oder löschen. Es wurde nichts geändert.", draft.include_path()));
-                }
-            }
-            // Every file the update below may touch, as it is now, so a failure can put them back.
-            let snapshot = match s.get(&profile.id).ok().filter(|_| was_applied) {
-                Some(old) => {
-                    let draft = profiles::normalize(profile.clone(), &g.home)?;
-                    let mut files = vec![g.gitconfig(), g.identity_file(&old)?, g.identity_file(&draft)?];
-                    files.dedup();
-                    Some(Snapshot::take(&files)?)
-                }
-                None => None,
-            };
-            let (saved, previous) = s.upsert(profile, &g.home)?;
-            if let (Some(prev), Some(snapshot)) = (previous.as_ref().filter(|_| was_applied), snapshot) {
-                let result = g.conflicts().and_then(|known| self.apply_profile(&g, &saved, Some(prev), &known, &mut None)).and_then(|_| {
-                    if prev.include_path() != saved.include_path() { g.remove_managed_file(prev) } else { Ok(()) }
-                });
-                if let Err(e) = result {
-                    // Back to the folder as it was: ~/.gitconfig, both identity files, the store.
-                    let restored = snapshot.restore();
-                    let _ = s.upsert(prev.clone(), &g.home);
-                    return Err(match restored {
-                        Ok(()) => format!("{e}\nEs wurde nichts geändert."),
-                        Err(r) => format!("{e}\nZurücksetzen fehlgeschlagen: {r}"),
-                    });
-                }
-            }
-            let mut warning = None;
-            // Another server or forge: the old folder login no longer applies.
-            if let Some(prev) = previous.as_ref().filter(|prev| prev.forge.is_some() && (prev.forge, &prev.forge_host) != (saved.forge, &saved.forge_host)) {
-                let others: Vec<Profile> = s.load()?.into_iter().filter(|o| o.id != prev.id).collect();
-                if let Err(e) = scope.folder_purge(prev, &others) {
-                    warning = Some(logout_warning(prev, &e));
-                }
-            }
-            scope.write_map(&s.load()?)?;
-            Ok(SaveResult { profile: Self::view(&g.block_entries()?, saved), warning })
+            // Linked folders likewise: the window's form does not know them.
+            let old = Some(&profile.id).filter(|id| !id.is_empty()).and_then(|id| self.store.get(id).ok());
+            (profile.config_file, profile.linked) = old.map(|o| (o.config_file, o.linked)).unwrap_or_default();
+            self.save_locked(profile)
         })
+    }
+
+    /// Stores `profile` as it is and brings an applied folder up to date. Under the lock.
+    pub(crate) fn save_locked(&self, profile: Profile) -> Result<SaveResult, String> {
+        let g = self.git();
+        let (s, scope) = (&self.store, &self.scope);
+        let entries = g.block_entries()?;
+        let was_applied = s.get(&profile.id).is_ok_and(|o| GitConfigPaths::is_applied_in(&entries, &o));
+        // Renamed and active: the new identity file must be free, checked before anything is stored.
+        if was_applied && profile.config_file.is_none() {
+            let draft = profiles::normalize(profile.clone(), &g.home)?;
+            let file = g.identity_file(&draft)?;
+            if file.exists() && !GitConfigPaths::is_managed_file(&file) {
+                return Err(format!("{} existiert schon und wird nicht von hanko verwaltet. Bitte umbenennen oder löschen. Es wurde nichts geändert.", draft.include_path()));
+            }
+        }
+        // Every file the update below may touch, as it is now, so a failure can put them back.
+        let snapshot = match s.get(&profile.id).ok().filter(|_| was_applied) {
+            Some(old) => {
+                let draft = profiles::normalize(profile.clone(), &g.home)?;
+                let mut files = vec![g.gitconfig(), g.identity_file(&old)?, g.identity_file(&draft)?];
+                files.dedup();
+                Some(Snapshot::take(&files)?)
+            }
+            None => None,
+        };
+        let (saved, previous) = s.upsert(profile, &g.home)?;
+        if let (Some(prev), Some(snapshot)) = (previous.as_ref().filter(|_| was_applied), snapshot) {
+            let result = g.conflicts().and_then(|known| self.apply_profile(&g, &saved, Some(prev), &known, &mut None)).and_then(|_| {
+                if prev.include_path() != saved.include_path() { g.remove_managed_file(prev) } else { Ok(()) }
+            });
+            if let Err(e) = result {
+                // Back to the folder as it was: ~/.gitconfig, both identity files, the store.
+                let restored = snapshot.restore();
+                let _ = s.upsert(prev.clone(), &g.home);
+                return Err(match restored {
+                    Ok(()) => format!("{e}\nEs wurde nichts geändert."),
+                    Err(r) => format!("{e}\nZurücksetzen fehlgeschlagen: {r}"),
+                });
+            }
+        }
+        let mut warning = None;
+        // Another server or forge: the old folder login no longer applies.
+        if let Some(prev) = previous.as_ref().filter(|prev| prev.forge.is_some() && (prev.forge, &prev.forge_host) != (saved.forge, &saved.forge_host)) {
+            let others: Vec<Profile> = s.load()?.into_iter().filter(|o| o.id != prev.id).collect();
+            if let Err(e) = scope.folder_purge(prev, &others) {
+                warning = Some(logout_warning(prev, &e));
+            }
+        }
+        scope.write_map(&s.load()?)?;
+        Ok(SaveResult { profile: Self::view(&g.block_entries()?, saved), warning })
     }
 
     /// Removes a folder from hanko. A folder adopted from the user's own rule gets that rule
@@ -275,7 +301,8 @@ impl Hanko {
             let removed = s.get(profile_id)?;
             let mut entries = g.block_entries()?;
             let was_applied = GitConfigPaths::is_applied_in(&entries, &removed);
-            entries.retain(|(d, f)| !(*d == removed.directory && *f == removed.include_path()));
+            let own = removed.entries();
+            entries.retain(|e| !own.contains(e));
             let native = removed.config_file.as_ref().filter(|_| was_applied && g.identity_file(&removed).is_ok_and(|f| f.exists()));
             match native {
                 Some(file) => g.release_rule(&entries, &removed.directory, file)?,
@@ -312,8 +339,9 @@ impl Hanko {
         // in `core.sshCommand`, which git runs through a shell. So check again before writing.
         profiles::normalize(p.clone(), &g.home).map_err(|e| format!("„{}“ in profiles.json ist ungültig: {e}", p.name))?;
         let mut entries = g.block_entries()?;
-        entries.retain(|(d, f)| *d != p.directory && !prev.is_some_and(|o| *d == o.directory && *f == o.include_path()));
-        entries.push((p.directory.clone(), p.include_path()));
+        let stale = prev.map(Profile::entries).unwrap_or_default();
+        entries.retain(|e| !p.directories().any(|d| *d == e.0) && !stale.contains(e));
+        entries.extend(p.entries());
         g.check_block(&entries, known)?;
         *file_backup = g.write_identity(p)?;
         let backup = g.write_block(&entries)?;
@@ -346,7 +374,9 @@ impl Hanko {
             Some(v) => ("folder", Some(v.profile.name.clone())),
             None => ("handmade", Some(r.directory.clone().unwrap_or_else(|| r.condition.clone())).filter(|f| !f.is_empty())),
         };
-        let applies = |r: &&native::Rule| r.directory.as_deref().is_none_or(|d| self.is_within(path, d));
+        // Inside a repo git compares its rules with the git folder, for a worktree the main repo's.
+        let target = self.git_dir(path).unwrap_or_else(|| path.to_path_buf());
+        let applies = |r: &&native::Rule| r.directory.as_deref().is_none_or(|d| self.is_within(&target, d));
 
         if let Some((scope, file, email)) = self.git_value(path, "user.email") {
             let file = paths::contract_tilde_with(&file, &self.home);
@@ -365,18 +395,29 @@ impl Hanko {
         Ok(IdentityAt { source, folder, name: own.name.or(o.global.name), email: own.email.or(o.global.email), ssh_key: own.ssh_key.or(o.global.ssh_key) })
     }
 
-    /// `(scope, file, value)` of a setting as git sees it in the repo at `path`. `None` outside
-    /// a repo (rules for folders don't apply there) or if it is not set.
-    fn git_value(&self, path: &Path, key: &str) -> Option<(String, String, String)> {
+    /// Output of git in `path`, `None` if it fails.
+    pub(crate) fn git_in(&self, path: &Path, args: &[&str]) -> Option<String> {
         let git = paths::resolve_bin("git").ok()?;
         let dir = paths::expand_tilde_with(&path.to_string_lossy(), &self.home).ok()?;
         let dir = dir.to_string_lossy();
         // `GIT_DIR` (set in hooks) would name another repo than `path`.
         let env = [("HOME", Some(self.home.clone().into_os_string())), ("GIT_DIR", None), ("GIT_WORK_TREE", None)];
-        let run = |args: &[&str]| proc::run_env(&git, args, None, Duration::from_secs(10), &env).ok().filter(|o| o.success());
-        run(&["-C", &dir, "rev-parse", "--git-dir"])?;
-        let out = run(&["-C", &dir, "config", "--show-scope", "--show-origin", "-z", "--get", key])?;
-        let mut parts = out.stdout.split('\0').map(str::to_string);
+        proc::run_env(&git, &[&["-C", &dir], args].concat(), None, Duration::from_secs(10), &env).ok().filter(|o| o.success()).map(|o| o.stdout)
+    }
+
+    /// The git folder of the repo at `path`: `<repo>/.git`, or `<main repo>/.git/worktrees/<name>`
+    /// in a worktree. `None` outside a repo.
+    pub(crate) fn git_dir(&self, path: &Path) -> Option<PathBuf> {
+        let out = self.git_in(path, &["rev-parse", "--absolute-git-dir"])?;
+        Some(PathBuf::from(out.trim_end_matches('\n')))
+    }
+
+    /// `(scope, file, value)` of a setting as git sees it in the repo at `path`. `None` outside
+    /// a repo (rules for folders don't apply there) or if it is not set.
+    fn git_value(&self, path: &Path, key: &str) -> Option<(String, String, String)> {
+        self.git_dir(path)?;
+        let out = self.git_in(path, &["config", "--show-scope", "--show-origin", "-z", "--get", key])?;
+        let mut parts = out.split('\0').map(str::to_string);
         let (scope, origin, value) = (parts.next()?, parts.next()?, parts.next()?);
         Some((scope, origin.strip_prefix("file:").unwrap_or(&origin).to_string(), value))
     }
@@ -675,6 +716,7 @@ mod tests {
             forge: None,
             forge_host: None,
             config_file: None,
+            linked: vec![],
         }
     }
 
@@ -838,6 +880,16 @@ mod tests {
         assert_eq!(h.folder_for(&nested.join("repo")).unwrap().unwrap().profile.name, "inner");
         assert_eq!(h.folder_for(&work.join("x")).unwrap().unwrap().profile.name, "work");
         assert!(h.folder_for(tmp.path()).unwrap().is_none());
+
+        // Also inside a plain repo around both.
+        assert!(std::process::Command::new("/usr/bin/git").args(["init", "-q"]).arg(&work).status().unwrap().success());
+        assert_eq!(h.folder_for(&nested).unwrap().unwrap().profile.name, "inner");
+
+        // A caller's profile, such as an old one from the window's form, never undoes a link.
+        let other = tmp.path().join("other");
+        fs::create_dir_all(&other).unwrap();
+        h.link(&saved.id, &other).unwrap();
+        assert_eq!(h.save_profile(saved.clone()).unwrap().profile.profile.linked, ["~/other/"]);
 
         // `~`, symlinked temp folders (/var vs /private/var) and folders not created yet.
         assert!(h.is_within(&nested.join("repo"), "~/code/work/"));
