@@ -1,6 +1,6 @@
 ---
 title: SSH-Schlüssel
-description: Ein Schlüssel pro Ordner, sicher erzeugt, ehrlich geprüft.
+description: Ein eigener Schlüssel pro Ordner, erzeugt und geprüft von hanko.
 sidebar:
   order: 2
 ---
@@ -19,8 +19,8 @@ So landest du beim Firmen-GitLab nicht versehentlich mit deinem privaten Konto.
 
 - Typ **ed25519**, abgelegt in `~/.ssh/id_ed25519_<kurzname>`.
 - **Vorhandene Schlüssel überschreibt hanko nie.**
-- Neue Schlüssel haben **keine Passphrase**, weil sich eine Passphrase nicht sicher nicht-interaktiv übergeben lässt. App und CLI zeigen
-  danach, wie du eine setzt und im Schlüsselbund ablegst:
+- Neue Schlüssel haben **keine Passphrase**: hanko könnte sie `ssh-keygen` nicht sicher übergeben. Wer die Datei kopiert, kann sich
+  damit anmelden. Terminal und App zeigen dir deshalb, wie du eine Passphrase setzt und im Schlüsselbund ablegst:
 
 ```sh
 ssh-keygen -p -f ~/.ssh/id_ed25519_firma
@@ -33,13 +33,13 @@ Host *
   AddKeysToAgent yes
 ```
 
-## Der SSH-Check
+## So prüft hanko die Verbindung
 
 `hanko check` ruft `ssh -T git@<host>` mit dem Schlüssel des Ordners auf, mit `BatchMode=yes` und `StrictHostKeyChecking=yes`:
 
-- Der Check **vertraut keinem Server beim ersten Kontakt** und schreibt nichts in `~/.ssh/known_hosts`.
+- hanko **vertraut keinem Server beim ersten Kontakt** und schreibt nichts in `~/.ssh/known_hosts`.
 - Für **github.com** und **gitlab.com** bringt hanko die veröffentlichten ed25519-Host-Keys mit.
-- Andere Server müssen schon in `~/.ssh/known_hosts` stehen. Sonst erklärt der Check, wie du den Fingerprint einmal selbst prüfst und bestätigst.
+- Andere Server müssen schon in `~/.ssh/known_hosts` stehen. Fehlt einer, erklärt hanko, wie du den Fingerprint selbst prüfst und bestätigst.
 
 ## Übernommene Regeln mit eigenem sshCommand
 

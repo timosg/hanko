@@ -5,23 +5,23 @@ sidebar:
   order: 4
 ---
 
-Viele haben schon eigene `includeIf`-Regeln in `~/.gitconfig`. hanko liest sie und zeigt sie als normale Ordner an, mit dem Hinweis
-*von dir eingerichtet*. Angefasst werden sie erst, wenn du es willst.
+Hast du schon eigene `includeIf`-Regeln in `~/.gitconfig`, zeigt hanko sie als normale Ordner an, in der App mit dem Hinweis
+*von dir eingerichtet*. hanko ändert sie erst, wenn du sie übernimmst.
 
 ```sh
 hanko rules            # alle Regeln, auch die eigenen
-hanko adopt ~/code/kunde
+hanko adopt ~/code/kunde   # eine eigene Regel übernehmen
 ```
 
-In der App passiert das beim ersten **Bearbeiten**: Die App fragt einmal nach und übernimmt die Regel dann.
+In der App klickst du dafür auf **Bearbeiten**. Beim ersten Mal fragt sie nach und übernimmt dann die Regel.
 
 ## Was beim Übernehmen passiert
 
-1. hanko legt ein Backup von `~/.gitconfig` an.
+1. hanko legt eine Sicherung von `~/.gitconfig` an.
 2. Es entfernt die Sektion mit `git config --remove-section` und schreibt die Regel in den hanko-Block.
 3. Die eingebundene Datei (z. B. `~/.config/git/kunde`) **bleibt, wo sie ist**, und wird zur Identitätsdatei des Ordners.
 
-Schlägt ein Schritt fehl, spielt hanko das Backup zurück.
+Schlägt ein Schritt fehl, stellt hanko die Sicherung wieder her.
 
 ## Was hanko danach in der Datei ändert
 
@@ -34,7 +34,7 @@ Entfernst du den Ordner später aus hanko, kommt deine eigene Regel zurück in d
 
 Git nimmt die **letzte** passende Regel. Hast du eigene Regeln für `~/code/` und `~/code/kunde/`, übernimm zuerst den inneren Ordner,
 dann den äußeren. Andersherum würde der hanko-Block deine Regel für `~/code/kunde/` überstimmen. hanko lehnt das ab, ändert nichts und
-nennt den Ordner, der zuerst dran ist. Dasselbe gilt, wenn du mit `hanko add` einen Ordner um eine eigene Regel herum anlegst.
+nennt den Ordner, den du zuerst übernehmen musst. Dasselbe gilt, wenn du mit `hanko add` einen Ordner um eine eigene Regel herum anlegst.
 
 ## Was sich übernehmen lässt
 

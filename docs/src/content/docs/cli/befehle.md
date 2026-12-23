@@ -13,21 +13,21 @@ hanko                                   # Überblick: alle Ordner mit Identität
 hanko which                             # Welche Identität gilt im aktuellen Ordner?
 hanko add ~/code/firma --email du@firma.de --new-key --gitlab git.firma.de
 hanko login firma                       # Token für glab/gh dieses Ordners
-hanko check firma                       # Commits, SSH und Anmeldung wirklich prüfen
+hanko check firma                       # E-Mail, SSH und Anmeldung prüfen
 hanko edit firma --email neu@firma.de   # ändern; ein aktiver Ordner bleibt aktiv
 hanko rules                             # alle Regeln in ~/.gitconfig
-hanko adopt ~/code/kunde                # eine von Hand eingerichtete Regel übernehmen
+hanko adopt ~/code/kunde                # eine eigene Regel übernehmen
 hanko link firma ~/.mate/companions/x   # weiterer Ordner mit derselben Identität und Anmeldung
 hanko global set --name "Max Muster" --email max@privat.de
 hanko shell install                     # glab/gh pro Ordner im Terminal
-hanko app                               # die Oberfläche in einem Fenster öffnen
+hanko app                               # die App öffnen
 ```
 
 ## Überblick
 
 ### `hanko` / `hanko status`
 
-Alle Ordner mit Identität, SSH-Schlüssel und Anmeldung. Ohne Unterbefehl ist das der Standard.
+Zeigt alle Ordner mit Identität, SSH-Schlüssel und Anmeldung.
 
 | Option | |
 |---|---|
@@ -46,18 +46,18 @@ hanko  Git-Identität pro Ordner
 
 ### `hanko list` (`ls`)
 
-Alle Ordner, die hanko verwaltet, kurz.
+Zeigt alle Ordner, die hanko verwaltet, als kurze Liste.
 
 ### `hanko which [pfad]`
 
-Welche Identität gilt in diesem Ordner? Ohne Pfad: der aktuelle Ordner. Zeigt auch, ob sie aus einem hanko-Ordner, einer eigenen
+Zeigt, welche Identität an einem Ort gilt, ohne Pfad im aktuellen Ordner. Du siehst auch, ob sie aus einem hanko-Ordner, einer eigenen
 Regel, dem Repo selbst oder der Standard-Identität kommt. In einem Repo antwortet Git selbst, sonst zählt die letzte passende Regel.
 
 ## Ordner verwalten
 
 ### `hanko add <ordner>`
 
-Einen Ordner einrichten und gleich aktivieren.
+Richtet einen Ordner ein und aktiviert ihn sofort.
 
 | Option | |
 |---|---|
@@ -75,7 +75,7 @@ Schlüssel bleibt und wird beim nächsten Versuch wiederverwendet.
 
 ### `hanko edit <ordner>`
 
-Einen Ordner ändern. Ein aktiver Ordner bleibt aktiv; hanko schreibt Identitätsdatei und Regel neu. Schlägt das fehl, stellt hanko
+Ändert einen Ordner. Ein aktiver Ordner bleibt aktiv, hanko schreibt Identitätsdatei und Regel neu. Schlägt das fehl, stellt hanko
 `~/.gitconfig` und die Identitätsdateien wieder her.
 
 | Option | |
@@ -87,30 +87,30 @@ Einen Ordner ändern. Ein aktiver Ordner bleibt aktiv; hanko schreibt Identität
 
 ### `hanko activate <ordner>`
 
-Die Regel eines Ordners in `~/.gitconfig` schreiben (für Ordner, die mit `--no-activate` angelegt wurden).
+Aktiviert einen Ordner, den du mit `--no-activate` angelegt hast: hanko schreibt seine Regel in `~/.gitconfig`.
 
 ### `hanko remove <ordner>` (`rm`)
 
-Einen Ordner aus hanko entfernen: Regel und Identitätsdatei verschwinden, glab/gh wird für den Ordner abgemeldet. SSH-Schlüssel bleiben.
-Bei einem übernommenen Ordner kommt deine eigene Regel zurück.
+Entfernt einen Ordner aus hanko. Regel und Identitätsdatei verschwinden, und glab/gh wird für den Ordner abgemeldet. Deine Repos und
+SSH-Schlüssel bleiben. Bei einem übernommenen Ordner kommt deine eigene Regel zurück.
 `-y`/`--yes` fragt nicht nach.
 
 ### `hanko link [<ordner> <pfad>]`
 
-Einem weiteren Ordner dieselbe Identität und Anmeldung geben, egal wo er liegt. Ohne Angaben zeigt der Befehl alle mate-Companions
+Gibt einem weiteren Ordner dieselbe Identität und Anmeldung, egal wo er liegt. Ohne Angaben zeigt der Befehl alle mate-Companions
 und ihren Ordner und ändert nichts. Eindeutige Companions ordnet hanko von selbst zu. Gehört
 `<pfad>` schon zu einem anderen Ordner, wechselt er. Siehe [Worktrees und Companions](../../konzepte/worktrees-companions/).
 
 ### `hanko unlink <pfad>`
 
-Diese Zuordnung aufheben, auch eine automatische. Einen Companion ordnet hanko danach nicht mehr von selbst zu, auch wenn er noch keinen
+Hebt diese Zuordnung auf, auch eine automatische. Einen Companion ordnet hanko danach nicht mehr von selbst zu, auch wenn er noch keinen
 Ordner hatte. Auf der Festplatte ändert sich nichts.
 
 ## Anmeldung und Schlüssel
 
 ### `hanko login <ordner>`
 
-glab bzw. gh für genau diesen Ordner anmelden. Das Token wird verdeckt abgefragt. Bevor glab/gh es zu sehen bekommen, fragt hanko den
+Meldet glab oder gh für genau diesen Ordner an. Du gibst das Token verdeckt ein. Bevor glab/gh es zu sehen bekommen, fragt hanko den
 Server, wem es gehört ([Token-Prüfung](../../mehr/sicherheit/#token-prüfung)).
 
 | Option | |
@@ -124,15 +124,15 @@ op read "op://Firma/GitLab/token" | hanko login firma --token-stdin
 
 ### `hanko logout <ordner>`
 
-glab/gh dieses Ordners abmelden. Ein Schlüsselbund-Eintrag wird nur gelöscht, wenn keine andere Konfiguration ihn nutzt.
+Meldet glab oder gh für diesen Ordner ab. Ein Schlüsselbund-Eintrag wird nur gelöscht, wenn keine andere Konfiguration ihn nutzt.
 
 ### `hanko key <ordner>`
 
-Public Key des Ordners zeigen. `--generate` erzeugt den Schlüssel am eingetragenen Pfad, `--copy` kopiert den Public Key in die Zwischenablage.
+Zeigt den Public Key des Ordners. `--generate` erzeugt den Schlüssel am eingetragenen Pfad, `--copy` kopiert den Public Key in die Zwischenablage.
 
 ### `hanko check <ordner>` (`doctor`)
 
-Prüft wirklich, statt zu raten:
+Prüft, ob in dem Ordner alles funktioniert. Dafür fragt hanko die Programme selbst:
 
 - `git config user.email` im Ordner bzw. im ersten Repo darin
 - `ssh -T git@<host>` mit dem Schlüssel des Ordners (`BatchMode`, `StrictHostKeyChecking=yes`)
@@ -142,7 +142,7 @@ Prüft wirklich, statt zu raten:
 
 ### `hanko rules`
 
-Alle `includeIf`-Regeln in `~/.gitconfig`, auch die, die du von Hand eingerichtet hast.
+Zeigt alle `includeIf`-Regeln in `~/.gitconfig`, auch deine eigenen.
 
 ```txt
 ~/.gitconfig
@@ -152,32 +152,32 @@ Alle `includeIf`-Regeln in `~/.gitconfig`, auch die, die du von Hand eingerichte
 
 ### `hanko adopt <ordner|bedingung>`
 
-Eine von Hand eingerichtete Regel übernehmen. Siehe [Bestehende Regeln](../../konzepte/bestehende-regeln/).
+Übernimmt eine Regel, die du selbst eingerichtet hast. Siehe [Bestehende Regeln](../../konzepte/bestehende-regeln/).
 
 ### `hanko global`
 
-Ohne Unterbefehl: Standard-Identität und globale glab/gh-Anmeldungen zeigen.
+Zeigt die Standard-Identität und globale glab/gh-Anmeldungen.
 
-- `hanko global set --name <name> --email <adresse>`: Standard-Identität (`[user]` in `~/.gitconfig`) setzen, mit Backup.
-- `hanko global logout <gitlab|github> <host>`: eine globale Anmeldung entfernen.
+- `hanko global set --name <name> --email <adresse>`: setzt die Standard-Identität (`[user]` in `~/.gitconfig`), mit Sicherung.
+- `hanko global logout <gitlab|github> <host>`: entfernt eine globale Anmeldung.
 
-## Terminal und Rückbau
+## Einrichten, öffnen, entfernen
 
 ### `hanko shell [status|install|remove]`
 
-glab und gh im Terminal pro Ordner: Startskripte plus Links in `~/.local/bin`. `status` prüft in echten Shells, ob sie gefunden werden;
-`install --shell-files` schreibt zusätzlich eine `PATH`-Zeile in die Startdateien von zsh und bash. Siehe [glab und gh pro Ordner](../../konzepte/glab-gh/).
+Sorgt dafür, dass glab und gh im Terminal pro Ordner angemeldet sind. `install` legt dafür Startskripte und Links in `~/.local/bin` an.
+`status` prüft in echten Shells, ob sie gefunden werden. `install --shell-files` schreibt zusätzlich eine `PATH`-Zeile in die Startdateien von zsh und bash. Siehe [glab und gh pro Ordner](../../konzepte/glab-gh/).
 
 ### `hanko uninstall`
 
-Macht alles rückgängig, was hanko geändert hat. SSH-Schlüssel und Sicherungen bleiben. Zeigt vorher genau, was passiert;
-`-y` fragt nicht nach. Siehe [hanko entfernen](../../mehr/entfernen/).
+Macht alles rückgängig, was hanko geändert hat. SSH-Schlüssel und Sicherungen bleiben. Vorher zeigt der Befehl, was passiert,
+und fragt nach. `-y` überspringt die Frage. Siehe [hanko entfernen](../../mehr/entfernen/).
 
 ### `hanko app`
 
-Öffnet die [Oberfläche](../../app/oberflaeche/) in einem eigenen Fenster. Das Terminal ist sofort wieder frei, und das Fenster bleibt
-offen, wenn du es schließt. Ist schon ein Fenster offen, kommt es nach vorn.
+Öffnet die [App](../../app/oberflaeche/) in einem eigenen Fenster. Das Terminal ist sofort wieder frei, und das Fenster bleibt offen,
+auch wenn du das Terminal schließt. Ist die App schon offen, kommt sie nach vorn. Startet sie nicht, zeigt `--foreground` den Grund.
 
 | Option | |
 |---|---|
-| `--foreground` | Im Terminal laufen lassen, bis das Fenster geschlossen wird. Zeigt Fehlermeldungen |
+| `--foreground` | Im Terminal laufen lassen, bis du das Fenster schließt, und Fehlermeldungen zeigen |

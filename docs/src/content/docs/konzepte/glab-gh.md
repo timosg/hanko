@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-Normalerweise sind `glab` und `gh` global angemeldet, mit einem Konto für alles. hanko meldet sie pro Ordner an.
+Normalerweise gilt eine Anmeldung bei `glab` oder `gh` überall. hanko meldet beide pro Ordner an.
 **Außerhalb deiner Ordner gibt es keine Anmeldung.**
 
 ## So funktioniert es
@@ -13,15 +13,15 @@ Normalerweise sind `glab` und `gh` global angemeldet, mit einem Konto für alles
 1. Jeder Ordner hat eigene Config-Ordner unter
    `~/Library/Application Support/io.github.timosg.hanko/cli/<profil-id>/{gh,glab}` (`GH_CONFIG_DIR` bzw. `GLAB_CONFIG_DIR`).
    Darin stehen **keine Tokens**. Die liegen im macOS-Schlüsselbund.
-2. Startskripte `…/io.github.timosg.hanko/bin/{gh,glab}` suchen den aktuellen Ordner (`pwd -P`) in `folders.tsv`, den spezifischsten zuerst,
+2. Startskripte `…/io.github.timosg.hanko/bin/{gh,glab}` suchen den aktuellen Ordner (`pwd -P`) in `folders.tsv`, den innersten zuerst,
    setzen den passenden Config-Ordner und starten das echte Programm. `gh` bekommt dazu das Token des Ordners (siehe unten).
    In einem [Worktree](../worktrees-companions/) zählt der Ordner des Haupt-Repos.
-3. Außerhalb aller Ordner zeigen sie auf einen leeren Ordner: keine Anmeldung, und `auth login` wird abgelehnt.
-   `gh auth token` und `gh auth git-credential` auch: gh gäbe sonst das Token einer noch vorhandenen globalen Anmeldung heraus.
+3. Außerhalb deiner Ordner zeigen sie auf einen leeren Config-Ordner. Dort gibt es keine Anmeldung, und `auth login` lehnen sie ab.
+   Dasselbe gilt für `gh auth token` und `gh auth git-credential`, sonst gäbe gh das Token einer noch vorhandenen globalen Anmeldung heraus.
 4. Links in `~/.local/bin` (`gh`, `glab`, `hanko`) bringen die Skripte in den `PATH`. Deine Shell-Dateien bleiben unverändert, und
    fremde Dateien dort überschreibt hanko nie.
 
-hanko legt die Links nur nach Bestätigung an (`hanko shell install` oder **Einrichten** in der App). `hanko shell remove` löscht sie wieder.
+hanko legt die Links erst an, wenn du `hanko shell install` ausführst oder in der App auf **Einrichten** klickst. `hanko shell remove` löscht sie wieder.
 
 ### Wenn zuerst ein anderes gh kommt
 
@@ -50,7 +50,7 @@ hanko login firma
 ## GitHub: mehrere Organisationen
 
 Fine-grained Tokens und SSO-Freigaben gelten pro Organisation. Bei GitHub hat deshalb **jeder Ordner sein eigenes Token**, auch
-innerhalb eines Kontos. Lege pro Organisation einen Unterordner an; der spezifischere Ordner gewinnt:
+innerhalb eines Kontos. Lege pro Organisation einen Unterordner an. Der innere Ordner gewinnt:
 
 ```sh
 hanko add ~/code/github/org-a --email du@org-a.de --github

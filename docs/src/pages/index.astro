@@ -11,7 +11,7 @@ const u = (p: string) => `${base}/${p}`;
 const repo = "https://github.com/timosg/hanko";
 const title = "hanko: Git-Identität pro Ordner";
 const description =
-  "Name, E-Mail, SSH-Schlüssel und GitLab/GitHub-Token pro Ordner. Für Terminal und macOS.";
+  "Name, E-Mail, SSH-Schlüssel und Anmeldung bei GitLab oder GitHub, passend zum Ordner. Für macOS, im Terminal und als App.";
 
 const status = [
   { t: "hanko  Git-Identität pro Ordner", c: "head" },
@@ -33,37 +33,37 @@ const features = [
   {
     icon: "M4 6h16M4 12h10M4 18h7",
     title: "Name und E-Mail",
-    text: "Gelten für jedes Repo im Ordner. Eine includeIf-Regel, kein Hook.",
+    text: "Gelten für jedes Repo im Ordner, auch für die, die du erst später klonst.",
     href: "konzepte/gitconfig/",
   },
   {
     icon: "M15 7a4 4 0 1 1-3.9 4.9L4 19v-3h3v-3h3l1.1-1.1A4 4 0 0 1 15 7z",
     title: "SSH-Schlüssel pro Ordner",
-    text: "Jeder Ordner pusht mit seinem eigenen Schlüssel, und nur mit dem.",
+    text: "In jedem Ordner nutzt Git genau den Schlüssel, der dazugehört.",
     href: "konzepte/ssh/",
   },
   {
     icon: "M12 3l8 4v5c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V7z",
-    title: "Ein Token pro Ordner",
-    text: "glab und gh sind nur im Ordner angemeldet. Bei GitHub auch mit einem Token je Organisation.",
+    title: "Anmeldung pro Ordner",
+    text: "glab und gh sind nur in deinen Ordnern angemeldet. Bei GitHub geht auch ein eigenes Token pro Organisation.",
     href: "konzepte/glab-gh/",
   },
   {
     icon: "M4 12h4l3-8 4 16 3-8h2",
     title: "Prüft, statt zu raten",
-    text: "hanko check fragt git, ssh und den Server, ob E-Mail, Schlüssel und Token stimmen.",
+    text: "hanko check fragt Git, SSH und den Server, ob E-Mail, Schlüssel und Token stimmen.",
     href: "cli/befehle/#hanko-check-ordner-doctor",
   },
   {
     icon: "M8 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h3M16 4h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-3M9 12h6",
     title: "Übernimmt, was schon da ist",
-    text: "Deine eigenen includeIf-Regeln erscheinen als Ordner. hanko ändert sie erst, wenn du es willst.",
+    text: "Eigene includeIf-Regeln erscheinen als Ordner. hanko ändert sie erst, wenn du sie übernimmst.",
     href: "konzepte/bestehende-regeln/",
   },
   {
     icon: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4",
-    title: "CLI und Oberfläche",
-    text: "Ein Programm, dieselben Daten. Was du im Terminal einrichtest, steht im Fenster von hanko app.",
+    title: "Terminal und App",
+    text: "Tippen oder klicken: Was du im Terminal einrichtest, siehst du auch in der App, und umgekehrt.",
     href: "start/was-ist-hanko/",
   },
 ];
@@ -114,12 +114,12 @@ const features = [
           <p class="eyebrow"><span class="kanji" lang="ja">判子</span> der Namensstempel für Git</p>
           <h1>Jeder Ordner trägt <em>seinen eigenen</em> Stempel.</h1>
           <p class="lede">
-            Firma, Kunde, Open Source: Jeder Ordner hat seinen Namen, seine E-Mail, seinen SSH-Schlüssel und sein Token.
-            Nie wieder ein Commit mit der falschen Adresse.
+            Firma, Kunde, Open Source: Du sagst hanko einmal pro Ordner, wer du dort bist. Danach stimmen Name, E-Mail,
+            SSH-Schlüssel und Anmeldung, ohne dass du etwas umschaltest.
           </p>
           <div class="cta">
             <a class="btn primary" href={u("start/installation/")}>
-              Installieren
+              hanko installieren
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </a>
             <a class="btn ghost" href={u("start/erster-ordner/")}>Ersten Ordner einrichten</a>
@@ -128,7 +128,7 @@ const features = [
             <span class="dim">$</span> hanko add ~/code/firma --email du@firma.de --new-key
             <span class="copy-hint" aria-live="polite">kopieren</span>
           </button>
-          <p class="meta">macOS · CLI mit Oberfläche · Rust + Tauri · Open Source</p>
+          <p class="meta">Für macOS · Terminal und App · Open Source</p>
         </div>
         <div class="hero-art">
           <div class="halo" aria-hidden="true"></div>
@@ -146,7 +146,7 @@ const features = [
             <p class="kicker">Das Prinzip</p>
             <h2>Du wechselst den Ordner.<br />Git wechselt die Identität.</h2>
             <p>
-              Dahinter steckt <code>includeIf "gitdir:…"</code> aus Git selbst. Kein Dienst, kein Hook.
+              Das kann Git von Haus aus, mit <code>includeIf "gitdir:…"</code>. hanko schreibt dir die Regeln, im Hintergrund läuft nichts.
               Wähle einen Ordner und sieh, wer den nächsten Commit unterschreibt.
             </p>
             <a class="more" href={u("konzepte/gitconfig/")}>Was genau in ~/.gitconfig steht →</a>
@@ -166,9 +166,9 @@ const features = [
             <ul class="cmds">
               <li><code>hanko add</code><span>Ordner einrichten, auf Wunsch mit neuem Schlüssel</span></li>
               <li><code>hanko login</code><span>Token für genau diesen Ordner hinterlegen</span></li>
-              <li><code>hanko which</code><span>zeigen, was hier gerade gilt</span></li>
-              <li><code>hanko check</code><span>E-Mail, SSH und Token wirklich prüfen</span></li>
-                          </ul>
+              <li><code>hanko which</code><span>Zeigen, welche Identität hier gilt</span></li>
+              <li><code>hanko check</code><span>E-Mail, SSH und Token prüfen</span></li>
+            </ul>
             <a class="more" href={u("cli/befehle/")}>Alle Befehle →</a>
           </div>
         </div>
@@ -194,10 +194,10 @@ const features = [
         <div class="split">
           <div>
             <p class="kicker">Keine Blackbox</p>
-            <h2>Lesbar, rückgängig zu machen, mit Backup.</h2>
+            <h2>Du kannst alles nachlesen und zurücknehmen.</h2>
             <p>
-              hanko schreibt nur zwischen seine Markierungen und sichert <code>~/.gitconfig</code> vor jeder Änderung.
-              <code>hanko uninstall</code> baut alles zurück.
+              hanko schreibt in einen eigenen, markierten Block und sichert <code>~/.gitconfig</code> vor jeder Änderung.
+              <code>hanko uninstall</code> macht alles rückgängig. Nur SSH-Schlüssel und Sicherungen bleiben.
             </p>
             <a class="more" href={u("mehr/entfernen/")}>hanko vollständig entfernen →</a>
           </div>
@@ -226,15 +226,15 @@ const features = [
       <!-- Security -->
       <section class="band reveal">
         <p class="kicker center">Sicherheit</p>
-        <h2 class="center">Dein Token nimmt den kürzesten Weg.</h2>
+        <h2 class="center">Dein Token liegt nur im Schlüsselbund.</h2>
         <ol class="flow">
-          <li><b>Passwortfeld</b><span>wird sofort geleert</span></li>
+          <li><b>Eingabe</b><span>verdeckt, das Feld wird sofort geleert</span></li>
           <li><b>Prüfung</b><span>der Server bestätigt das Token</span></li>
-          <li><b>Schlüsselbund</b><span>einziger Ort, an dem es liegt</span></li>
+          <li><b>Schlüsselbund</b><span>macOS speichert es verschlüsselt</span></li>
           <li><b>glab / gh</b><span>bekommen es nur im Ordner</span></li>
         </ol>
         <p class="center narrow">
-          Nie als Argument, nie in einer Datei, nie im Log.{" "}
+          Es steht nie in einer Datei, nie im Log und nie in einem Programmargument.{" "}
           <a href={u("mehr/sicherheit/")}>Mehr zur Sicherheit</a>
         </p>
       </section>
@@ -243,9 +243,9 @@ const features = [
       <section class="final reveal">
         <Seal size="5.5rem" animate={false} class="final-seal" />
         <h2>Stempel drauf.</h2>
-        <p>Bauen, einen Ordner einrichten, fertig.</p>
+        <p>Installieren, ersten Ordner einrichten, fertig.</p>
         <div class="cta center">
-          <a class="btn primary" href={u("start/installation/")}>Zur Installation</a>
+          <a class="btn primary" href={u("start/installation/")}>hanko installieren</a>
           <a class="btn ghost" href={repo}>Quellcode auf GitHub</a>
         </div>
       </section>
@@ -274,7 +274,7 @@ const features = [
             await navigator.clipboard.writeText(b.dataset.copy!);
             hint.textContent = "kopiert ✓";
           } catch {
-            hint.textContent = "nicht möglich";
+            hint.textContent = "bitte von Hand kopieren";
           }
           setTimeout(() => (hint.textContent = "kopieren"), 1800);
         });
@@ -445,6 +445,7 @@ const features = [
     text-overflow: ellipsis;
   }
   .copy:hover { border-color: var(--seal); }
+  @media (max-width: 600px) { .copy { white-space: normal; overflow-wrap: anywhere; } .copy-hint { overflow-wrap: normal; } }
   .copy .dim { color: var(--seal); }
   .copy-hint { margin-left: 0.6rem; font: 600 0.7rem var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
   .meta { margin-top: 1.4rem; font-size: 0.8rem; color: var(--muted); letter-spacing: 0.03em; }
@@ -485,6 +486,9 @@ const features = [
     .hero-art { order: -1; width: min(18rem, 70%); margin: 0 auto; }
     .vert { display: none; }
   }
+
+  /* Without this, a long command or code line widens the column past the screen. */
+  .hero > *, .split > * { min-width: 0; }
 
   /* Bands */
   .band { max-width: 76rem; margin: 0 auto; padding: clamp(3.5rem, 9vw, 7rem) clamp(1.25rem, 4vw, 3rem); border-top: 1px solid color-mix(in oklch, var(--line) 55%, transparent); }

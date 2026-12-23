@@ -27,7 +27,7 @@ Hast du die Startskripte mit einer älteren Version eingerichtet, führe einmal 
 
 ## mate-Companions
 
-Ein mate-Companion ist ein eigenes Git-Repo, meist unter `~/.mate/companions/`, also außerhalb deiner Ordner. hanko ordnet ihn
+Dieser Abschnitt betrifft dich nur, wenn du mate nutzt. Ein mate-Companion ist ein eigenes Git-Repo, meist unter `~/.mate/companions/`, also außerhalb deiner Ordner. hanko ordnet ihn
 **automatisch** zu, sobald klar ist, wohin er gehört. Identität, SSH-Schlüssel und glab/gh-Anmeldung kommen dann von diesem Ordner,
 auch in Worktrees des Companions.
 

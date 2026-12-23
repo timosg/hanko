@@ -7,19 +7,19 @@ sidebar:
 
 import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
 
-hanko läuft auf **macOS** und ist eine einzelne Datei: der Befehl `hanko`, mit der Oberfläche hinter `hanko app`. Für die Anmeldung
-pro Ordner sollten `glab` und/oder `gh` installiert sein, zum Beispiel über Homebrew.
+hanko läuft auf **macOS** und besteht aus einer einzigen Datei: dem Befehl `hanko`, der mit `hanko app` auch die App öffnet. Für die
+Anmeldung pro Ordner brauchst du außerdem `glab` für GitLab oder `gh` für GitHub, zum Beispiel über Homebrew.
 
 <Tabs>
   <TabItem label="Homebrew">
-    Verfügbar ab dem ersten [Release](https://github.com/timosg/hanko/releases):
+    Verfügbar, sobald das erste [Release](https://github.com/timosg/hanko/releases) da ist:
 
     ```sh
     brew install timosg/tap/hanko
     ```
   </TabItem>
   <TabItem label="Aus dem Quellcode">
-    Braucht [Rust](https://rustup.rs), [Bun](https://bun.sh) und die Xcode Command Line Tools (`xcode-select --install`).
+    Du brauchst [Rust](https://rustup.rs), [Bun](https://bun.sh) und die Xcode Command Line Tools (`xcode-select --install`).
 
     ```sh
     git clone https://github.com/timosg/hanko.git
@@ -32,7 +32,7 @@ pro Ordner sollten `glab` und/oder `gh` installiert sein, zum Beispiel über Hom
     `~/.local/bin` muss im `PATH` stehen.
   </TabItem>
   <TabItem label="Nur CLI">
-    Ohne Oberfläche, braucht nur [Rust](https://rustup.rs):
+    Ohne App. Dafür reicht [Rust](https://rustup.rs):
 
     ```sh
     git clone https://github.com/timosg/hanko.git
@@ -43,17 +43,18 @@ pro Ordner sollten `glab` und/oder `gh` installiert sein, zum Beispiel über Hom
   </TabItem>
 </Tabs>
 
-Damit `gh` und `glab` im Terminal die Anmeldung des Ordners nutzen:
+Damit `glab` und `gh` im Terminal die Anmeldung des jeweiligen Ordners nutzen, führe einmal aus:
 
 ```sh
 hanko shell install
 ```
 
 <Aside type="note" title="Nicht signiert">
-hanko ist nicht mit einer Developer-ID signiert. Bei Homebrew und beim eigenen Build stört das nicht. Lädst du das Archiv dagegen mit
-dem Browser herunter, blockiert macOS den Start. Prüfe zuerst mit
-`gh attestation verify hanko-*.tar.gz --repo timosg/hanko`, dass es aus dem Release-Workflow von hanko stammt. Danach gibt
-`xattr -d com.apple.quarantine hanko` die Datei frei.
+hanko ist nicht mit einer Developer-ID signiert. Mit Homebrew oder beim eigenen Build merkst du davon nichts. Lädst du das Archiv
+mit dem Browser herunter, blockiert macOS den Start. So gibst du die Datei frei:
+
+1. Prüfe, dass das Archiv aus dem Release-Workflow von hanko stammt: `gh attestation verify hanko-*.tar.gz --repo timosg/hanko`
+2. Entpacke es und hebe die Sperre auf: `xattr -d com.apple.quarantine hanko`
 </Aside>
 
 ## Prüfen

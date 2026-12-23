@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Jeder Befehl gibt mit `--json` maschinenlesbare Ausgabe aus. Das eignet sich für Shell-Prompts, Skripte oder Editor-Integrationen.
+Mit `--json` gibt jeder Befehl JSON aus, zum Beispiel für Shell-Prompts, Skripte oder Editor-Erweiterungen.
 
 ```sh
 hanko which --json
@@ -29,8 +29,8 @@ hanko status --offline --json | jq '.folders[].folder.name, .global.email'
 
 `source` ist `folder` (hanko-Ordner), `handmade` (eigene Regel), `repo` (im Repo selbst eingestellt) oder `global`.
 
-`hanko status --json` liefert `folders` (jeweils `folder` und `auth`), `global` (die Standard-Identität), `handmade` (von Hand
-eingerichtete Regeln) und `shell` (Stand der glab/gh-Startskripte).
+`hanko status --json` liefert `folders` (jeweils `folder` und `auth`), `global` (die Standard-Identität), `handmade` (deine
+eigenen Regeln) und `shell` (Stand der glab/gh-Startskripte).
 
 ## Beispiel: Identität im Prompt
 

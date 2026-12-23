@@ -1,6 +1,6 @@
 ---
 title: Was in ~/.gitconfig steht
-description: includeIf-Regeln, Identitätsdateien, Backups.
+description: includeIf-Regeln, Identitätsdateien und Sicherungen.
 sidebar:
   order: 1
 ---
@@ -22,11 +22,12 @@ eine weitere Datei nur ein, wenn das Repo in diesem Ordner liegt.
 # <<< hanko <<<
 ```
 
-- hanko schreibt **nur zwischen** `# >>> hanko >>>` und `# <<< hanko <<<`. Den Rest der Datei fasst es nicht an.
+- hanko schreibt **nur zwischen** `# >>> hanko >>>` und `# <<< hanko <<<`. Für den Rest der Datei gibt es nur
+  [zwei Ausnahmen](#außerhalb-des-blocks).
 - Fehlt der Block, hängt hanko ihn **ans Ende** an. So hat er Vorrang vor früheren Einträgen.
-- Bei **verschachtelten Ordnern** steht der spezifischere später und gewinnt. Würde eine Regel außerhalb des
+- Bei **verschachtelten Ordnern** steht der innere später und gewinnt. Würde eine Regel außerhalb des
   Blocks dadurch überstimmt, [lehnt hanko ab](../bestehende-regeln/#verschachtelte-ordner).
-- Fehlt eine Endmarkierung oder sind die Markierungen unausgeglichen, bricht hanko ab, statt zu raten.
+- Fehlt eine der beiden Markierungen, bricht hanko ab, statt zu raten.
 - Ist `~/.gitconfig` ein **Symlink** (z. B. aus deinen Dotfiles), schreibt hanko ins Ziel.
 
 ## Die Identitätsdatei
@@ -40,16 +41,16 @@ eine weitere Datei nur ein, wenn das Repo in diesem Ordner liegt.
 	sshCommand = ssh -i ~/.ssh/id_ed25519_firma -o IdentitiesOnly=yes
 ```
 
-Eine vorhandene `~/.gitconfig-<profil>` ohne diese Kopfzeile stammt nicht von hanko und wird nie überschrieben.
+Eine vorhandene `~/.gitconfig-<kurzname>` ohne diese Kopfzeile stammt nicht von hanko und wird nie überschrieben.
 
-## Backups
+## Sicherungen
 
-Vor jeder Änderung legt hanko `~/.gitconfig.bak-<YYYYMMDD-HHMMSS>` an. Ändert sich nichts, schreibt es nichts und legt kein Backup an.
-Alle Schreibvorgänge sind atomar (temporäre Datei, dann Umbenennen), damit ein Absturz keine halbe Datei hinterlässt.
+Vor jeder Änderung legt hanko `~/.gitconfig.bak-<YYYYMMDD-HHMMSS>` an. Ändert sich nichts, schreibt es nichts und legt keine Sicherung an.
+hanko schreibt immer zuerst eine temporäre Datei und benennt sie dann um. So hinterlässt auch ein Absturz keine halbe Datei.
 
 ## Außerhalb des Blocks
 
-Nur zwei ausdrückliche Aktionen ändern `~/.gitconfig` außerhalb des Blocks, beide mit Backup:
+Nur zwei Aktionen ändern `~/.gitconfig` außerhalb des Blocks. Beide löst du selbst aus, und beide legen vorher eine Sicherung an:
 
 1. **Standard-Identität setzen** (`hanko global set`): `[user]` per `git config --file`.
 2. **Eine eigene Regel übernehmen** (`hanko adopt`): Die alte Sektion wird entfernt und in den Block verschoben.
