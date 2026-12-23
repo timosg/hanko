@@ -166,7 +166,12 @@ export function installDevMock() {
       case "sync_companions":
         return { assigned: [], released: [], failed: [] };
       case "list_ssh_keys":
-        return [{ path: "~/.ssh/id_ed25519_firma", comment: "max@example.org" }];
+        return [
+          { path: "~/.ssh/id_ed25519_firma", comment: "max@example.org" },
+          { path: "~/.ssh/id_rsa", comment: null },
+        ];
+      case "ssh_key_exists":
+        return ["~/.ssh/id_ed25519_firma", "~/.ssh/id_rsa", "~/.ssh/id_ed25519_konzern"].includes(a.path);
       case "copy_public_key":
       case "generate_ssh_key":
         return "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExample max@example.org";
@@ -176,6 +181,19 @@ export function installDevMock() {
         const p = profiles.find((x) => x.id === a.profileId)!;
         folderAuth[a.profileId] = { forge: p.forge!, host: p.forgeHost!, authenticated: false, user: null, accounts: [], lines: [] };
         return folderAuth[a.profileId];
+      }
+      case "reusable_logins":
+        await sleep(900);
+        return [
+          { forge: "github", host: "github.com", user: "maxmuster", source: { profileId: "2", user: "maxmuster" }, folder: "github", expires: false },
+          { forge: "github", host: "github.com", user: "max-work", source: { profileId: null, user: "max-work" }, folder: null, expires: false },
+          { forge: "gitlab", host: "gitlab.com", user: "max", source: { profileId: null, user: "max" }, folder: null, expires: true },
+        ];
+      case "auth_login_from": {
+        await sleep(600);
+        const p = profiles.find((x) => x.id === a.profileId)!;
+        folderAuth[p.id] = { ...auth(p.forge!, p.forgeHost!), authenticated: true, user: a.source.user, accounts: [{ login: a.source.user, active: true, ok: true, shared: p.forge === "gitlab" }] };
+        return { status: folderAuth[p.id], warning: null, removedGlobal: [] };
       }
       case "global_logins":
         await sleep(300);

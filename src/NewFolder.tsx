@@ -1,11 +1,12 @@
 // Guided setup for a new folder: where, who, which SSH key, which login. One button then
 // saves the profile, creates the key, activates the folder and logs in, showing each step.
+// SSH keys and glab/gh logins that exist already can be reused.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CheckIcon, CopyIcon, FolderOpenIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { ErrorPanel, parseError } from "@/components/error-panel";
-import { api, errorText, forgeInfo, type AuthStatus, type Forge, type ProfileView, type SshKey } from "@/api";
+import { api, errorText, forgeInfo, type AuthStatus, type Forge, type ProfileView, type ReusableLogin, type SshKey } from "@/api";
 import { StatusDot, type DotState } from "@/components/status-dot";
 import { Muted } from "@/components/section";
 import { PassphraseHint } from "@/components/passphrase-hint";
@@ -20,6 +21,8 @@ import { useKeyExists } from "@/lib/use-key-exists";
 import { cn } from "@/lib/utils";
 
 type KeyMode = "new" | "existing" | "none";
+/** Select value for a key path typed by hand. */
+const OTHER_KEY = "other";
 type Progress = { label: string; state: DotState; detail?: string };
 
 /** Turns the last folder name into a profile name the backend accepts. */
@@ -30,7 +33,9 @@ const nameFromDir = (dir: string) =>
     .replace(/^[^a-z0-9]+/, "")
     .slice(0, 64);
 
-export function NewFolder(props: { defaultName?: string | null; onCreated: () => void; onAuth: (profileId: string, s: AuthStatus) => void; onOpen: (p: ProfileView) => void; onClose: () => void }) {
+const loginKey = (l: ReusableLogin) => [l.forge, l.host, l.source.profileId ?? "global", l.user].join(" ");
+
+export function NewFolder(props: { defaultName?: string | null; globalKey?: string | null; profiles: ProfileView[]; onCreated: () => void; onAuth: (profileId: string, s: AuthStatus) => void; onOpen: (p: ProfileView) => void; onClose: () => void }) {
   const [dir, setDir] = useState("~/Documents/code/");
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
@@ -38,7 +43,11 @@ export function NewFolder(props: { defaultName?: string | null; onCreated: () =>
   const [email, setEmail] = useState("");
   const [keys, setKeys] = useState<SshKey[] | null>(null);
   const [keyMode, setKeyMode] = useState<KeyMode>("new");
-  const [existingKey, setExistingKey] = useState("");
+  const [pickedKey, setPickedKey] = useState("");
+  const [otherKey, setOtherKey] = useState("");
+  const [logins, setLogins] = useState<ReusableLogin[] | null>(null);
+  /** `loginKey` of the login to reuse; "" for a new token. */
+  const [reuse, setReuse] = useState("");
   const [forge, setForge] = useState<Forge | "none">("none");
   const [host, setHost] = useState("");
   const tokenRef = useRef<HTMLInputElement>(null);
@@ -48,18 +57,29 @@ export function NewFolder(props: { defaultName?: string | null; onCreated: () =>
   useEffect(() => {
     api
       .listSshKeys()
-      .then((k) => {
-        setKeys(k);
-        setExistingKey((cur) => cur || k[0]?.path || "");
-      })
+      .then(setKeys)
       .catch(() => setKeys([]));
+    // Only an offer: without an answer, the token field is still there.
+    api
+      .reusableLogins()
+      .then(setLogins)
+      .catch(() => setLogins([]));
   }, []);
 
   const profileName = nameTouched ? name : nameFromDir(dir);
   const newKeyPath = `~/.ssh/id_ed25519_${profileName || "<name>"}`;
   const newKeyExists = useKeyExists(profileName ? newKeyPath : null) === true;
+  // Keys of other folders can lie outside ~/.ssh.
+  const usedBy = (path: string) => props.profiles.filter((p) => p.sshKeyPath === path).map((p) => p.name);
+  const knownKeys = [...new Set([...(keys ?? []).map((k) => k.path), ...props.profiles.flatMap((p) => p.sshKeyPath ?? []), ...(props.globalKey ? [props.globalKey] : [])])];
+  const keyChoice = pickedKey || knownKeys[0] || OTHER_KEY;
+  const existingKey = keyChoice === OTHER_KEY ? otherKey.trim() : keyChoice;
+  const existingKeyFound = useKeyExists(keyMode === "existing" ? existingKey : null);
+  const existingUsedBy = usedBy(existingKey);
+  const forgeLogins = (logins ?? []).filter((l) => l.forge === forge);
+  const reused = forgeLogins.find((l) => loginKey(l) === reuse && !l.expires);
   // An empty server field means github.com for GitHub (the backend fills it in too).
-  const hostLabel = host.trim() || (forge === "github" ? forgeInfo.github.hostPlaceholder : "");
+  const hostLabel = reused?.host || host.trim() || (forge === "github" ? forgeInfo.github.hostPlaceholder : "");
   const keyPath = keyMode === "new" ? newKeyPath : keyMode === "existing" ? existingKey : "";
   const running = progress !== null && result === null;
 
@@ -68,7 +88,7 @@ export function NewFolder(props: { defaultName?: string | null; onCreated: () =>
     // Read the token once and clear the field right away; it only lives in this function.
     const token = tokenRef.current?.value.trim() ?? "";
     if (tokenRef.current) tokenRef.current.value = "";
-    const login = forge !== "none" && !!token;
+    const login = forge !== "none" && (!!reused || !!token);
 
     // Ask again now: the check above may not have answered yet.
     const generateKey = keyMode === "new" && !(await api.sshKeyExists(newKeyPath).catch(() => newKeyExists));
@@ -109,14 +129,14 @@ export function NewFolder(props: { defaultName?: string | null; onCreated: () =>
           gitUserEmail: email,
           sshKeyPath: keyPath || undefined,
           forge: forge === "none" ? undefined : forge,
-          forgeHost: forge === "none" ? undefined : host.trim() || undefined,
+          forgeHost: forge === "none" ? undefined : reused?.host || host.trim() || undefined,
         }),
       );
       const p = profile;
       if (generateKey) publicKey = await step(() => api.generateSshKey(p.id));
       await step(() => api.applyGitConfig(p.id));
       if (login) {
-        const res = await step(() => api.authLogin(p.id, token));
+        const res = await step(() => (reused ? api.authLoginFrom(p.id, reused.source) : api.authLogin(p.id, token)));
         props.onAuth(p.id, res.status);
         loginToast(p.forgeHost || hostLabel, res);
       }
@@ -207,23 +227,54 @@ export function NewFolder(props: { defaultName?: string | null; onCreated: () =>
                       checked={keyMode === "existing"}
                       onSelect={() => setKeyMode("existing")}
                       title="Vorhandenen Schlüssel nehmen"
-                      disabled={keys !== null && keys.length === 0}
                     >
-                      {keys?.length === 0 ? "In ~/.ssh liegt noch keiner." : `${keys?.length ?? "…"} in ~/.ssh`}
+                      Etwa aus einem anderen Ordner oder aus ~/.ssh.
                     </Choice>
-                    {keyMode === "existing" && keys && keys.length > 0 && (
-                      <Select items={keys.map((k) => ({ value: k.path, label: k.path }))} value={existingKey} onValueChange={(v) => setExistingKey(String(v))}>
-                        <SelectTrigger aria-label="Schlüssel" className="ml-7 h-8 w-[calc(100%-1.75rem)] font-mono text-[0.85rem]">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {keys.map((k) => (
-                            <SelectItem key={k.path} value={k.path} className="font-mono text-[0.85rem]">
-                              {k.path}
+                    {keyMode === "existing" && keys && (
+                      <div className="ml-7 flex flex-col gap-1.5">
+                        <Select
+                          items={[...knownKeys.map((k) => ({ value: k, label: k })), { value: OTHER_KEY, label: "Anderer Pfad…" }]}
+                          value={keyChoice}
+                          onValueChange={(v) => setPickedKey(String(v))}
+                        >
+                          <SelectTrigger aria-label="Schlüssel" className="h-8 w-full font-mono text-[0.85rem]">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {knownKeys.map((k) => {
+                              const about = [keys.find((x) => x.path === k)?.comment, usedBy(k).length > 0 && `genutzt in ${usedBy(k).join(", ")}`].filter(Boolean).join(" · ");
+                              return (
+                                <SelectItem key={k} value={k} className="text-[0.85rem]">
+                                  <span className="font-mono">{k}</span>
+                                  {about && <span className="text-muted-foreground">{about}</span>}
+                                </SelectItem>
+                              );
+                            })}
+                            <SelectItem value={OTHER_KEY} className="text-[0.85rem]">
+                              Anderer Pfad…
                             </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                          </SelectContent>
+                        </Select>
+                        {keyChoice === OTHER_KEY && (
+                          <Input
+                            aria-label="Pfad zum privaten Schlüssel"
+                            className="h-8 font-mono text-[0.85rem]"
+                            value={otherKey}
+                            onChange={(e) => setOtherKey(e.target.value)}
+                            placeholder="~/keys/id_ed25519"
+                            required
+                            spellCheck={false}
+                            autoComplete="off"
+                          />
+                        )}
+                        {existingKeyFound === false && <Muted className="text-amber-700 dark:text-amber-400">Dort liegt keine Schlüsseldatei.</Muted>}
+                        {existingUsedBy.length > 0 && (
+                          <Muted>
+                            Auch in {existingUsedBy.join(", ")} genutzt. Beim Git-Server gehört ein Schlüssel zu genau einem Konto: Für ein anderes Konto auf demselben Server
+                            brauchst du einen eigenen.
+                          </Muted>
+                        )}
+                      </div>
                     )}
                     <Choice checked={keyMode === "none"} onSelect={() => setKeyMode("none")} title="Keinen eigenen Schlüssel">
                       Es gilt deine normale SSH-Einstellung.
@@ -242,6 +293,7 @@ export function NewFolder(props: { defaultName?: string | null; onCreated: () =>
                         onClick={() => {
                           setForge(f);
                           setHost(f === "github" ? "github.com" : "");
+                          setReuse("");
                         }}
                         className={cn(
                           "h-8 rounded-md border px-3 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-10",
@@ -254,20 +306,45 @@ export function NewFolder(props: { defaultName?: string | null; onCreated: () =>
                   </div>
                   {forge !== "none" && (
                     <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-3">
-                      <Field label="Server">
-                        <Input
-                          className="h-8 font-mono text-[0.85rem]"
-                          value={host}
-                          onChange={(e) => setHost(e.target.value)}
-                          placeholder={forgeInfo[forge].hostPlaceholder}
-                          required
-                          spellCheck={false}
-                        />
-                      </Field>
-                      <Field label="Token" hint={host.trim() ? undefined : "Leer lassen, um dich später anzumelden."}>
-                        <TokenInput ref={tokenRef} forge={forge} />
-                      </Field>
-                      {host.trim() && <TokenHelp forge={forge} host={host.trim()} />}
+                      {logins === null && (
+                        <p role="status" className="flex items-center gap-2 text-[0.85rem] text-muted-foreground">
+                          <Spinner className="size-3.5" /> Suche vorhandene Anmeldungen…
+                        </p>
+                      )}
+                      {forgeLogins.length > 0 && (
+                        <div role="radiogroup" aria-label="Anmeldung" className="flex flex-col gap-1.5">
+                          {forgeLogins.map((l) => (
+                            <Choice key={loginKey(l)} checked={reused === l} onSelect={() => setReuse(loginKey(l))} title={`${l.user} auf ${l.host}`} disabled={l.expires}>
+                              {l.expires
+                                ? `Nicht übernehmbar: ${forgeInfo[l.forge].cli} erneuert diese Browser-Anmeldung laufend. Nimm ein eigenes Token.`
+                                : l.folder
+                                  ? `Anmeldung von „${l.folder}“ mitnutzen`
+                                  : "Globale Anmeldung mitnutzen. Sie bleibt bestehen."}
+                            </Choice>
+                          ))}
+                          <Choice checked={!reused} onSelect={() => setReuse("")} title="Neues Token">
+                            Für ein anderes Konto oder mit eigenen Rechten.
+                          </Choice>
+                        </div>
+                      )}
+                      {!reused && (
+                        <>
+                          <Field label="Server">
+                            <Input
+                              className="h-8 font-mono text-[0.85rem]"
+                              value={host}
+                              onChange={(e) => setHost(e.target.value)}
+                              placeholder={forgeInfo[forge].hostPlaceholder}
+                              required
+                              spellCheck={false}
+                            />
+                          </Field>
+                          <Field label="Token" hint={host.trim() ? undefined : "Leer lassen, um dich später anzumelden."}>
+                            <TokenInput ref={tokenRef} forge={forge} />
+                          </Field>
+                          {host.trim() && <TokenHelp forge={forge} host={host.trim()} />}
+                        </>
+                      )}
                     </motion.div>
                   )}
                 </Step>

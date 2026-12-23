@@ -15,6 +15,7 @@ pub mod native;
 pub mod paths;
 pub mod proc;
 pub mod profiles;
+pub mod reuse;
 pub mod ssh;
 pub mod uninstall;
 

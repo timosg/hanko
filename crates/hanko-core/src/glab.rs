@@ -27,7 +27,7 @@ pub fn parse_status(host: &str, exit_ok: bool, output: &str) -> AuthStatus {
     let authenticated = exit_ok && !has_error;
     let accounts = user
         .iter()
-        .map(|u| Account { login: u.clone(), active: true, ok: authenticated, shared: true })
+        .map(|u| Account { login: u.clone(), active: true, ok: authenticated, shared: true, expires: false })
         .collect();
     AuthStatus { forge: Forge::Gitlab, host: host.to_string(), authenticated, user, accounts, lines }
 }
@@ -144,6 +144,31 @@ fn config_files(cfg: &Cfg) -> Vec<std::path::PathBuf> {
         files.push(home.join("Library/Application Support/glab-cli/config.yml"));
     }
     files
+}
+
+fn config_value(cfg: &Cfg, host: &str, key: &str) -> Result<String, String> {
+    let glab = paths::resolve_bin("glab")?;
+    let mut out = proc::run_env(&glab, &["config", "get", key, "--host", host], None, Duration::from_secs(20), &cfg.env(Forge::Gitlab))?;
+    let value = out.stdout.trim().to_string();
+    forge::wipe(&mut out.stdout);
+    if !out.success() {
+        return Err(format!("glab-Anmeldung bei {host} ließ sich nicht lesen{}{}", forge::DETAILS, out.stderr.trim()));
+    }
+    Ok(value)
+}
+
+/// The token glab has stored for the server, from the keychain or its config. The caller wipes it.
+pub fn token(cfg: &Cfg, host: &str) -> Result<String, String> {
+    let token = config_value(cfg, host, "token")?;
+    if token.is_empty() {
+        return Err(format!("glab hat kein Token für {host}\nBitte dort neu anmelden oder ein eigenes Token verwenden."));
+    }
+    Ok(token)
+}
+
+/// Signed in through the browser: the token lasts two hours and glab renews it.
+pub fn is_oauth(cfg: &Cfg, host: &str) -> Result<bool, String> {
+    Ok(config_value(cfg, host, "is_oauth2")? == "true")
 }
 
 pub fn logout(cfg: &Cfg, host: &str) -> Result<AuthStatus, String> {

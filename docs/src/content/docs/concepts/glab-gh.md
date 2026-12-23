@@ -62,7 +62,16 @@ hanko add ~/code/shop --email you@shop.example --ssh-key ~/.ssh/id_ed25519_work 
 ```
 
 In the app, **Neuer Ordner** (New folder) lists them in step 4. hanko checks the token with the server as usual. The original sign-in
-stays, including a global one. You can remove it later without affecting the folder.
+stays, including a global one.
+
+:::caution[Remove the original with hanko]
+To remove the global sign-in later, use `hanko global logout`, which keeps the folder signed in. Don't use the tools' own logout:
+
+- `gh auth logout` can revoke the token of a browser sign-in on the server, and the folder's copy stops working too.
+- `glab auth logout` deletes the one keychain entry that all folders on that server share.
+:::
+
+If a folder is itself named `global`, use its path as the source, and `global:<account>` for the global sign-in.
 
 :::note[Browser sign-ins that expire]
 glab and gh keep renewing some browser sign-ins, and a copy of such a token soon stops working. hanko refuses to reuse those. Create a

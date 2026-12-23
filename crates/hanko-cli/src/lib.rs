@@ -5,7 +5,8 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use hanko_core::checks::Level;
 use hanko_core::forge::{self, AuthStatus, Forge};
-use hanko_core::profiles::Profile;
+use hanko_core::profiles::{validate_host, Profile};
+use hanko_core::reuse::LoginSource;
 use hanko_core::{Hanko, ProfileView};
 use serde_json::json;
 use std::ffi::OsString;
@@ -84,6 +85,9 @@ enum Cmd {
         /// Vorher die Seite zum Erstellen eines Tokens öffnen
         #[arg(long)]
         open: bool,
+        /// Vorhandene Anmeldung nutzen statt eines neuen Tokens: Ordner, `global` oder `global:KONTO`
+        #[arg(long, value_name = "QUELLE", conflicts_with_all = ["token_stdin", "open"])]
+        from: Option<String>,
     },
     /// glab/gh dieses Ordners abmelden
     Logout { folder: String },
@@ -191,6 +195,9 @@ struct AddArgs {
     /// gh-Anmeldung für diesen Ordner (Standard: github.com)
     #[arg(long, value_name = "HOST", num_args = 0..=1, default_missing_value = "github.com")]
     github: Option<String>,
+    /// Vorhandene Anmeldung nutzen: Ordner, `global` oder `global:KONTO` (Server wie dort, bei `global` mit --gitlab/--github)
+    #[arg(long, value_name = "QUELLE")]
+    login_from: Option<String>,
     /// Nur anlegen, die Regel noch nicht in ~/.gitconfig schreiben
     #[arg(long)]
     no_activate: bool,
@@ -332,7 +339,12 @@ fn dispatch(h: &Hanko, out: &Out, cmd: Cmd) -> Result<(), String> {
                 }
             })
         }
-        Cmd::Login { folder, token_stdin, open } => login(h, out, &folder, token_stdin, open),
+        Cmd::Login { folder, from: Some(from), .. } => {
+            let p = h.find(&folder)?;
+            let r = h.login_from(&p.id, &login_source(h, &from)?.0)?;
+            out.json_or(&r, || logged_in(out, &p, &r))
+        }
+        Cmd::Login { folder, token_stdin, open, .. } => login(h, out, &folder, token_stdin, open),
         Cmd::Logout { folder } => {
             let p = h.find(&folder)?;
             let st = h.logout(&p.id)?;
@@ -593,7 +605,29 @@ fn add(h: &Hanko, out: &Out, a: AddArgs) -> Result<(), String> {
         Some(n) => n,
         None => h.overview()?.global.name.ok_or("Kein Name angegeben und keine Standard-Identität gesetzt: bitte --name \"Vorname Nachname\"")?,
     };
-    let (forge, host) = forge_args(a.gitlab, a.github);
+    let (mut forge, mut host) = forge_args(a.gitlab, a.github);
+    // Checked before anything is created. The server is the source folder's; a flag may only repeat it.
+    let source = a.login_from.as_deref().map(|f| login_source(h, f)).transpose()?;
+    match &source {
+        Some((_, Some(from))) => {
+            let (Some(from_forge), Some(from_host)) = (from.forge, &from.forge_host) else {
+                return Err(format!("„{}“ hat keine Anmeldung, die sich nutzen lässt", from.name));
+            };
+            let wanted = host.as_deref().map(validate_host).transpose()?;
+            if forge.is_some_and(|f| f != from_forge) || wanted.is_some_and(|w| w != *from_host) {
+                return Err(format!(
+                    "„{}“ nutzt {} auf {from_host}, nicht den angegebenen Server\nOhne --gitlab/--github gilt der Server von „{0}“. Es wurde nichts angelegt.",
+                    from.name,
+                    from_forge.label()
+                ));
+            }
+            (forge, host) = (Some(from_forge), Some(from_host.clone()));
+        }
+        Some((_, None)) if forge.is_none() => {
+            return Err("Bei --login-from global bitte auch den Server angeben: --gitlab HOST oder --github".into());
+        }
+        _ => {}
+    }
     let ssh_key_path = if a.new_key { Some(format!("~/.ssh/id_ed25519_{short}")) } else { a.ssh_key };
     let draft = Profile {
         id: String::new(),
@@ -638,7 +672,18 @@ fn add(h: &Hanko, out: &Out, a: AddArgs) -> Result<(), String> {
             }
         },
     };
-    out.json_or(&json!({ "folder": saved.profile, "applied": applied, "publicKey": key.as_deref().map(str::trim), "keyReused": reused, "warning": saved.warning }), || {
+    // Last: the folder is complete without it, and `hanko login` can repeat it.
+    let login = source.map(|(s, _)| h.login_from(&p.id, &s));
+    let (login, login_error) = match login {
+        Some(Ok(r)) => (Some(r), None),
+        Some(Err(e)) => (None, Some(e)),
+        None => (None, None),
+    };
+    let result = json!({
+        "folder": saved.profile, "applied": applied, "publicKey": key.as_deref().map(str::trim), "keyReused": reused,
+        "login": login, "loginError": login_error, "warning": saved.warning,
+    });
+    out.json_or(&result, || {
         println!("{} „{}“ eingerichtet: {}", out.ok(), p.name, p.directory);
         match &applied {
             Some(r) => {
@@ -655,10 +700,44 @@ fn add(h: &Hanko, out: &Out, a: AddArgs) -> Result<(), String> {
                 println!("  {}", out.paint("2", &hint_passphrase(p.ssh_key_path.as_deref().unwrap_or(""))));
             }
         }
-        if p.forge.is_some() {
+        if let Some(r) = &login {
+            logged_in(out, &p, r);
+        } else if p.forge.is_some() {
             println!("\n  Als Nächstes: `hanko login {}`", p.name);
         }
-    })
+    })?;
+    match login_error {
+        Some(e) => Err(format!("Der Ordner ist eingerichtet, aber noch nicht angemeldet\n{e}")),
+        None => Ok(()),
+    }
+}
+
+/// `--from` / `--login-from`: a folder (also returned), `global` or `global:<account>`.
+fn login_source(h: &Hanko, from: &str) -> Result<(LoginSource, Option<Profile>), String> {
+    let global = |user: Option<&str>| LoginSource { profile_id: None, user: user.map(str::to_string) };
+    match from.split_once(':') {
+        Some(("global", user)) => Ok((global(Some(user)), None)),
+        _ if from == "global" => match h.find(from) {
+            Ok(p) if p.name == from => Err(format!(
+                "„global“ ist nicht eindeutig: Ein Ordner heißt auch so\nDen Ordner meinst du mit {}, die globale Anmeldung mit global:KONTO.",
+                p.directory
+            )),
+            _ => Ok((global(None), None)),
+        },
+        _ => {
+            let p = h.find(from)?;
+            Ok((LoginSource { profile_id: Some(p.id.clone()), user: None }, Some(p)))
+        }
+    }
+}
+
+fn logged_in(out: &Out, p: &Profile, r: &hanko_core::FolderLogin) {
+    let st = &r.result.status;
+    println!("{} „{}“ ist bei {} angemeldet als {}", out.ok(), p.name, st.host, st.user.as_deref().unwrap_or("?"));
+    if !r.removed_global.is_empty() {
+        println!("  Die globale Anmeldung ({}) wurde entfernt, sie hätte überall gegolten.", r.removed_global.join(", "));
+    }
+    warn(out, r.result.warning.as_deref());
 }
 
 fn edit(h: &Hanko, out: &Out, a: EditArgs) -> Result<(), String> {
@@ -714,13 +793,7 @@ fn login(h: &Hanko, out: &Out, folder: &str, token_stdin: bool, open: bool) -> R
     let result = h.login(&p.id, token.trim());
     forge::wipe(&mut token);
     let r = result?;
-    out.json_or(&r, || {
-        println!("{} „{}“ ist bei {host} angemeldet als {}", out.ok(), p.name, r.result.status.user.as_deref().unwrap_or("?"));
-        if !r.removed_global.is_empty() {
-            println!("  Die globale Anmeldung ({}) wurde entfernt, sie hätte überall gegolten.", r.removed_global.join(", "));
-        }
-        warn(out, r.result.warning.as_deref());
-    })
+    out.json_or(&r, || logged_in(out, &p, &r))
 }
 
 fn check(h: &Hanko, out: &Out, folder: &str) -> Result<(), String> {

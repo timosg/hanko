@@ -37,6 +37,8 @@ struct AccountJson {
     scopes: Option<String>,
     #[serde(default)]
     git_protocol: Option<String>,
+    #[serde(default)]
+    refreshable: bool,
 }
 
 pub fn parse_status(host: &str, json: &str) -> Result<AuthStatus, String> {
@@ -67,7 +69,7 @@ pub fn parse_status(host: &str, json: &str) -> Result<AuthStatus, String> {
             }
             lines.push(proc::strip_ansi(&line));
             let shared = !a.token_source.as_deref().is_some_and(is_env_source);
-            Account { login: proc::strip_ansi(&a.login), active: a.active, ok, shared }
+            Account { login: proc::strip_ansi(&a.login), active: a.active, ok, shared, expires: a.refreshable }
         })
         .collect();
     if accounts.is_empty() {
@@ -220,18 +222,39 @@ fn config_files(cfg: &Cfg) -> Vec<std::path::PathBuf> {
     files
 }
 
+/// The token gh has stored for `user` (or the active account), and whether gh keeps renewing
+/// it: gh then says so on stderr. The caller wipes it.
+pub fn token(cfg: &Cfg, host: &str, user: Option<&str>) -> Result<(String, bool), String> {
+    let gh = paths::resolve_bin("gh")?;
+    let mut args = vec!["auth", "token", "--hostname", host];
+    if let Some(u) = user {
+        forge::validate_login(u)?;
+        args.extend(["--user", u]);
+    }
+    let mut out = proc::run_env(&gh, &args, None, Duration::from_secs(20), &cfg.env(Forge::Github))?;
+    let token = out.stdout.trim().to_string();
+    forge::wipe(&mut out.stdout);
+    if !out.success() || token.is_empty() {
+        return Err(format!("gh hat kein Token für {host}\nBitte dort neu anmelden oder ein eigenes Token verwenden.{}{}", forge::DETAILS, out.stderr.trim()));
+    }
+    Ok((token, out.stderr.contains("token will expire")))
+}
+
 /// Logs `user` out of the host (deletes its keychain entry); gh drops the
 /// host from hosts.yml once its last account is gone.
-pub fn logout(cfg: &Cfg, host: &str, user: &str) -> Result<(), String> {
+/// gh also revokes the token of a browser login on the server, which would end every copy of
+/// it. `revoke: false` prevents that, for a token a folder still uses.
+pub fn logout(cfg: &Cfg, host: &str, user: &str, revoke: bool) -> Result<(), String> {
     forge::validate_login(user)?;
     let gh = paths::resolve_bin("gh")?;
-    let out = proc::run_env(
-        &gh,
-        &["auth", "logout", "--hostname", host, "--user", user],
-        None,
-        Duration::from_secs(20),
-        &cfg.env(Forge::Github),
-    )?;
+    let args = ["auth", "logout", "--hostname", host, "--user", user, "--no-revoke"];
+    let run = |args: &[&str]| proc::run_env(&gh, args, None, Duration::from_secs(20), &cfg.env(Forge::Github));
+    let plain = &args[..args.len() - 1];
+    let mut out = run(if revoke { plain } else { &args })?;
+    // An older gh without the flag never revokes.
+    if !revoke && !out.success() && out.combined().contains("unknown flag") {
+        out = run(plain)?;
+    }
     if !out.success() {
         return Err(format!("gh auth logout ist fehlgeschlagen:\n{}", out.combined()));
     }
@@ -263,6 +286,12 @@ mod tests {
         assert!(!s.accounts[1].ok);
         assert!(s.lines[0].starts_with("✓ work (aktiv, keyring, git: ssh"));
         assert!(s.lines[1].contains("HTTP 401"));
+    }
+
+    #[test]
+    fn knows_renewed_logins() {
+        let json = r#"{"hosts":{"github.com":[{"state":"success","active":true,"login":"a","refreshable":true},{"state":"success","login":"b"}]}}"#;
+        assert_eq!(parse_status("github.com", json).unwrap().accounts.iter().map(|a| a.expires).collect::<Vec<_>>(), [true, false]);
     }
 
     #[test]

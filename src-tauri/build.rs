@@ -13,6 +13,8 @@ const COMMANDS: &[&str] = &[
     "copy_public_key",
     "auth_status",
     "auth_login",
+    "auth_login_from",
+    "reusable_logins",
     "auth_logout",
     "open_token_page",
     "run_checks",

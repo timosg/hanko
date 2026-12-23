@@ -4,7 +4,8 @@ use crate::paths;
 use crate::proc;
 use serde::Serialize;
 use std::fs;
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize)]
@@ -19,7 +20,7 @@ fn ssh_dir() -> Result<PathBuf, String> {
     Ok(paths::home_dir()?.join(".ssh"))
 }
 
-/// Private keys in ~/.ssh that have a matching `.pub` file.
+/// Private keys in ~/.ssh: files with a matching `.pub`, or that say so in their first line.
 pub fn list_keys() -> Result<Vec<SshKey>, String> {
     let dir = ssh_dir()?;
     let Ok(entries) = fs::read_dir(&dir) else { return Ok(vec![]) };
@@ -28,7 +29,7 @@ pub fn list_keys() -> Result<Vec<SshKey>, String> {
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             let pub_path = dir.join(&name).with_file_name(format!("{name}.pub"));
-            if name.ends_with(".pub") || !e.path().is_file() || !pub_path.is_file() {
+            if name.ends_with(".pub") || !e.path().is_file() || !(pub_path.is_file() || is_private_key(&e.path())) {
                 return None;
             }
             let comment = fs::read_to_string(&pub_path)
@@ -39,6 +40,15 @@ pub fn list_keys() -> Result<Vec<SshKey>, String> {
         .collect();
     keys.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(keys)
+}
+
+/// The file starts like a private key (`-----BEGIN OPENSSH PRIVATE KEY-----`, …). Reads only that much.
+fn is_private_key(path: &Path) -> bool {
+    let mut start = vec![];
+    let read = fs::File::open(path).and_then(|f| f.take(64).read_to_end(&mut start));
+    let first = String::from_utf8_lossy(&start);
+    let first = first.lines().next().unwrap_or("");
+    read.is_ok() && first.starts_with("-----BEGIN ") && first.contains("PRIVATE KEY")
 }
 
 /// Whether the private key at `key_path` (`~/…` or absolute) exists, wherever it lies
@@ -103,4 +113,23 @@ pub fn copy_public_key(key_path: &str) -> Result<String, String> {
         return Err("Kopieren in die Zwischenablage fehlgeschlagen".into());
     }
     Ok(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_private_keys_without_a_pub_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let is_key = |text: &str| {
+            fs::write(tmp.path().join("f"), text).unwrap();
+            is_private_key(&tmp.path().join("f"))
+        };
+        assert!(is_key("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n"));
+        assert!(is_key("-----BEGIN RSA PRIVATE KEY-----\n"));
+        assert!(!is_key("Host *\n  UseKeychain yes\n"));
+        assert!(!is_key("-----BEGIN CERTIFICATE-----\n"));
+        assert!(!is_key(""));
+    }
 }

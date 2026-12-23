@@ -55,6 +55,8 @@ export default function App() {
     sheetBody = (
       <NewFolder
         defaultName={overview?.global.name}
+        globalKey={overview?.global.sshKey}
+        profiles={profiles}
         onCreated={() => {
           data.reloadProfiles();
           data.reloadGlobals();

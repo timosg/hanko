@@ -85,7 +85,7 @@ pub struct Hanko {
     pub data_dir: PathBuf,
     pub home: PathBuf,
     pub(crate) store: ProfileStore,
-    scope: CliScope,
+    pub(crate) scope: CliScope,
 }
 
 impl Hanko {
@@ -497,7 +497,7 @@ impl Hanko {
     /// a folder still uses the entry.
     pub fn global_logout(&self, forge: Forge, host: &str) -> Result<(), String> {
         let host = profiles::validate_host(host)?;
-        self.locked(|| self.scope.global_logout(forge, &host, &self.store.load()?))
+        self.locked(|| self.scope.global_logout(forge, &host, &self.store.load()?, None))
     }
 
     /// glab/gh login of one folder, read from the folder's own config.
@@ -520,36 +520,17 @@ impl Hanko {
             let (p, forge, host) = folder_cli(s, profile_id)?;
             let login = forge::check_token(forge, &host, token)?;
             let profiles = s.load()?;
-            let taken = scope.account_conflicts(forge, &p, &host, &login, &profiles)?;
-            if !taken.is_empty() {
-                return Err(format!(
-                    "{host} ist schon mit einem anderen Konto angemeldet\n{} nutzt pro Server ein Konto für alle Ordner. Angemeldet sind: {}. \
-                     Das Token gehört zu {login}. Bitte dort zuerst abmelden oder ein Token von diesem Konto verwenden. Es wurde nichts geändert.",
-                    forge.cli(),
-                    taken.join(", ")
-                ));
-            }
+            self.check_account(&p, forge, &host, &login, &profiles)?;
             let mut removed_global = vec![];
             if let Ok(global) = forge::status(&Cfg::Global, forge, &host)
                 && global.has_login()
             {
                 scope
-                    .global_logout(forge, &host, &profiles)
+                    .global_logout(forge, &host, &profiles, Some(token))
                     .map_err(|e| format!("Globale Anmeldung bei {host} ließ sich nicht entfernen\nDer Ordner ist nicht angemeldet. Bei mehreren globalen Konten können einzelne schon abgemeldet sein.{}{e}", forge::DETAILS))?;
                 removed_global = global.accounts.iter().map(|a| format!("{}@{host}", a.login)).collect();
             }
-            let cfg = scope.ensure_folder_cfg(&p.id, forge)?;
-            let result = match forge {
-                Forge::Gitlab => forge::login(&cfg, forge, &host, token),
-                Forge::Github => gh::login_folder(&cfg, &p.id, &format!("hanko: GitHub-Token für {} ({login}@{host})", p.name), &host, token).map(|mut r| {
-                    // Older login of the folder in gh's shared entries: no longer used.
-                    if let Err(e) = scope.release_shared(&p, forge, &host, &profiles) {
-                        r.warning = Some(format!("Die alte gh-Anmeldung des Ordners ließ sich nicht entfernen: {e}"));
-                    }
-                    r
-                }),
-            }
-            .map_err(|e| {
+            let result = self.store_login(&p, forge, &host, &login, token, &profiles).map_err(|e| {
                 if removed_global.is_empty() {
                     return e;
                 }
@@ -561,6 +542,35 @@ impl Hanko {
             })?;
             Ok(FolderLogin { result, removed_global })
         })
+    }
+
+    /// Refuses `login` if another folder on the GitLab server uses another account.
+    pub(crate) fn check_account(&self, p: &Profile, forge: Forge, host: &str, login: &str, profiles: &[Profile]) -> Result<(), String> {
+        let taken = self.scope.account_conflicts(forge, p, host, login, profiles)?;
+        if taken.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "{host} ist schon mit einem anderen Konto angemeldet\n{} nutzt pro Server ein Konto für alle Ordner. Angemeldet sind: {}. \
+             Das Token gehört zu {login}. Bitte dort zuerst abmelden oder ein Token von diesem Konto verwenden. Es wurde nichts geändert.",
+            forge.cli(),
+            taken.join(", ")
+        ))
+    }
+
+    /// Stores a checked token of the account `login` for the folder. Under the lock.
+    pub(crate) fn store_login(&self, p: &Profile, forge: Forge, host: &str, login: &str, token: &str, profiles: &[Profile]) -> Result<forge::LoginResult, String> {
+        let cfg = self.scope.ensure_folder_cfg(&p.id, forge)?;
+        match forge {
+            Forge::Gitlab => forge::login(&cfg, forge, host, token),
+            Forge::Github => gh::login_folder(&cfg, &p.id, &format!("hanko: GitHub-Token für {} ({login}@{host})", p.name), host, token).map(|mut r| {
+                // Older login of the folder in gh's shared entries: no longer used.
+                if let Err(e) = self.scope.release_shared(p, forge, host, profiles) {
+                    r.warning = Some(format!("Die alte gh-Anmeldung des Ordners ließ sich nicht entfernen: {e}"));
+                }
+                r
+            }),
+        }
     }
 
     /// Logs the folder out; a keychain entry another folder still uses stays.
@@ -639,7 +649,7 @@ impl Hanko {
 }
 
 /// The profile plus its forge and server.
-fn folder_cli(store: &ProfileStore, profile_id: &str) -> Result<(Profile, Forge, String), String> {
+pub(crate) fn folder_cli(store: &ProfileStore, profile_id: &str) -> Result<(Profile, Forge, String), String> {
     let p = store.get(profile_id)?;
     let (Some(forge), Some(host)) = (p.forge, p.forge_host.clone()) else {
         return Err(format!("„{}“ hat keine Anmeldung (GitLab/GitHub) eingestellt", p.name));

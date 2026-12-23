@@ -456,17 +456,37 @@ impl CliScope {
             Release::Keep => gh::forget(&cfg, host),
             Release::Server => glab::remove(&cfg, host),
             Release::Accounts(logins) => {
-                for l in &logins {
-                    gh::logout(&cfg, host, l)?;
-                }
+                self.gh_logout(&cfg, host, &logins, profiles, None)?;
                 gh::forget(&cfg, host)
             }
         }
     }
 
+    /// Logs accounts out of gh. A token that a folder has taken over (or `incoming`) is only
+    /// removed here and not revoked, or the folder's login would end with it.
+    fn gh_logout(&self, cfg: &Cfg, host: &str, logins: &[String], profiles: &[Profile], incoming: Option<&str>) -> Result<(), String> {
+        let mut used: Vec<String> = incoming.map(str::to_string).into_iter().collect();
+        for p in profiles.iter().filter(|p| p.forge == Some(Forge::Github) && p.forge_host.as_deref() == Some(host)) {
+            used.extend(keychain::read(&p.id)?);
+        }
+        let result = logins.iter().try_for_each(|l| {
+            // Unreadable counts as used: not revoking is the harmless mistake.
+            let in_use = !used.is_empty()
+                && gh::token(cfg, host, Some(l)).map_or(true, |(mut t, _)| {
+                    let hit = used.contains(&t);
+                    forge::wipe(&mut t);
+                    hit
+                });
+            gh::logout(cfg, host, l, !in_use)
+        });
+        used.iter_mut().for_each(forge::wipe);
+        result
+    }
+
     /// Removes a login from glab/gh's global config. Keychain entries a
     /// folder still uses stay; the global config just forgets the server.
-    pub fn global_logout(&self, forge: Forge, host: &str, profiles: &[Profile]) -> Result<(), String> {
+    /// `incoming`: a token about to be stored for a folder, which has to stay valid.
+    pub fn global_logout(&self, forge: Forge, host: &str, profiles: &[Profile], incoming: Option<&str>) -> Result<(), String> {
         let own = forge::status(&Cfg::Global, forge, host)?;
         let others: Vec<AuthStatus> = self.other_logins(forge, host, None, profiles, false)?.into_iter().map(|(_, s)| s).collect();
         match release(forge, &own, &others) {
@@ -474,9 +494,7 @@ impl CliScope {
             Release::Keep => gh::forget(&Cfg::Global, host),
             Release::Server => glab::remove(&Cfg::Global, host),
             Release::Accounts(logins) => {
-                for l in &logins {
-                    gh::logout(&Cfg::Global, host, l)?;
-                }
+                self.gh_logout(&Cfg::Global, host, &logins, profiles, incoming)?;
                 // Accounts a folder shares are still listed; drop them from the config only.
                 if logins.len() < own.accounts.len() { gh::forget(&Cfg::Global, host) } else { Ok(()) }
             }
@@ -1114,7 +1132,7 @@ mod tests {
             host: "h".into(),
             authenticated,
             user: user.map(Into::into),
-            accounts: accounts.iter().map(|l| forge::Account { login: (*l).into(), active: Some(*l) == user, ok: authenticated, shared: true }).collect(),
+            accounts: accounts.iter().map(|l| forge::Account { login: (*l).into(), active: Some(*l) == user, ok: authenticated, shared: true, expires: false }).collect(),
             lines: vec![],
         }
     }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reusable-logins"
+description = "Enables the reusable_logins command without any pre-configured scope."
+commands.allow = ["reusable_logins"]
+
+[[permission]]
+identifier = "deny-reusable-logins"
+description = "Denies the reusable_logins command without any pre-configured scope."
+commands.deny = ["reusable_logins"]

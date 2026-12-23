@@ -18,6 +18,8 @@
     "allow-copy-public-key",
     "allow-auth-status",
     "allow-auth-login",
+    "allow-auth-login-from",
+    "allow-reusable-logins",
     "allow-auth-logout",
     "allow-open-token-page",
     "allow-run-checks",

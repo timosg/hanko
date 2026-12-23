@@ -87,6 +87,10 @@ export type AuthStatus = {
 export type LoginResult = { status: AuthStatus; warning: string | null };
 /** e.g. ["timosg@github.com"]: global logins removed before the folder login. */
 export type FolderLogin = LoginResult & { removedGlobal: string[] };
+/** Where a reused login comes from: a folder, or (`null`) glab/gh's global login. */
+export type LoginSource = { profileId: string | null; user: string | null };
+/** `expires`: glab/gh keep renewing it (browser login), so it cannot be reused. */
+export type ReusableLogin = { forge: Forge; host: string; user: string; source: LoginSource; folder: string | null; expires: boolean };
 /** glab/gh wrappers: `installed` = scripts exist, `shell` = links in `linkDir` lead to them, `shellFiles` = files with the fallback PATH line. */
 export type WrapperStatus = { installed: boolean; shell: boolean; shellFiles: string[]; binDir: string; linkDir: string };
 export type WrapperChange = { status: WrapperStatus; backups: string[]; /** Shells that find another gh first. */ missing: string[] };
@@ -121,6 +125,10 @@ export const api = {
   authStatus: (profileId: string) => invoke<AuthStatus>("auth_status", { profileId }),
   /** Checks the token with the server first; then removes a global login for it (see `removedGlobal`). */
   authLogin: (profileId: string, token: string) => invoke<FolderLogin>("auth_login", { profileId, token }),
+  /** Working logins of other folders and the global ones. Asks the servers, so it takes a moment. */
+  reusableLogins: () => invoke<ReusableLogin[]>("reusable_logins"),
+  /** Like `authLogin` with the token of an existing login, which stays as it is. */
+  authLoginFrom: (profileId: string, source: LoginSource) => invoke<FolderLogin>("auth_login_from", { profileId, source }),
   authLogout: (profileId: string) => invoke<AuthStatus>("auth_logout", { profileId }),
   openTokenPage: (forge: Forge, host: string) => invoke<void>("open_token_page", { forge, host }),
   runChecks: (profileId: string) => invoke<CheckReport>("run_checks", { profileId }),

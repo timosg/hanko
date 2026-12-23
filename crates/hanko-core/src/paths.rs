@@ -116,6 +116,11 @@ pub fn upgrade_safe(exe: PathBuf) -> PathBuf {
 
 /// Finds an executable in the well-known directories.
 pub fn resolve_bin(name: &str) -> Result<PathBuf, String> {
+    // Tests only: stand-ins for gh, glab and curl. Never in a release build: they get tokens.
+    #[cfg(debug_assertions)]
+    if let Some(p) = std::env::var_os("HANKO_TEST_BIN").map(|dir| Path::new(&dir).join(name)).filter(|p| is_executable(p)) {
+        return Ok(p);
+    }
     BIN_DIRS
         .iter()
         .map(|dir| Path::new(dir).join(name))

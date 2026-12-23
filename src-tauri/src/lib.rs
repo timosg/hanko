@@ -4,7 +4,7 @@
 use hanko_core::companions::CompanionSync;
 use hanko_core::forge::{self, Forge};
 use hanko_core::instance::Instance;
-use hanko_core::{checks, cliscope, native, paths, profiles::Profile, ssh, uninstall, AdoptResult, ApplyResult, DeleteResult, FolderLogin, Hanko, ProfileView, SaveResult};
+use hanko_core::{checks, cliscope, native, paths, profiles::Profile, reuse, ssh, uninstall, AdoptResult, ApplyResult, DeleteResult, FolderLogin, Hanko, ProfileView, SaveResult};
 use tauri::Manager;
 
 /// Runs blocking work (processes, file IO) off the main thread, with the app's [`Hanko`].
@@ -160,6 +160,18 @@ async fn auth_login(app: tauri::AppHandle, profile_id: String, mut token: String
     .await
 }
 
+/// Logins a new folder can use. Names and servers only, never a token.
+#[tauri::command]
+async fn reusable_logins(app: tauri::AppHandle) -> Result<Vec<reuse::ReusableLogin>, String> {
+    blocking(app, |h| h.reusable_logins()).await
+}
+
+/// Logs the folder in with an existing login. The token stays on this side.
+#[tauri::command]
+async fn auth_login_from(app: tauri::AppHandle, profile_id: String, source: reuse::LoginSource) -> Result<FolderLogin, String> {
+    blocking(app, move |h| h.login_from(&profile_id, &source)).await
+}
+
 #[tauri::command]
 async fn auth_logout(app: tauri::AppHandle, profile_id: String) -> Result<forge::AuthStatus, String> {
     blocking(app, move |h| h.logout(&profile_id)).await
@@ -232,6 +244,8 @@ pub fn run() -> Result<(), String> {
             copy_public_key,
             auth_status,
             auth_login,
+            auth_login_from,
+            reusable_logins,
             auth_logout,
             open_token_page,
             run_checks,

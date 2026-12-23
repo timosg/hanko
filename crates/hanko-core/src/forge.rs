@@ -68,6 +68,9 @@ pub struct Account {
     /// The token is in glab/gh's shared keychain entry (or their config file),
     /// not handed over through the environment from hanko's own entry.
     pub shared: bool,
+    /// The CLI keeps renewing this token (browser login), so a copy soon stops working.
+    #[serde(skip)]
+    pub expires: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -180,6 +183,28 @@ pub fn login(cfg: &Cfg, forge: Forge, host: &str, token: &str) -> Result<LoginRe
         Forge::Gitlab => glab::login(cfg, host, token),
         Forge::Github => gh::login(cfg, host, token),
     }
+}
+
+/// The token glab/gh have stored for `host`, to reuse it for a folder. `user`: which of gh's
+/// accounts, otherwise the active one. Refuses logins that are renewed (see [`Account::expires`]).
+/// The caller wipes it.
+pub fn stored_token(cfg: &Cfg, forge: Forge, host: &str, user: Option<&str>) -> Result<String, String> {
+    let (mut token, expires) = match forge {
+        Forge::Gitlab => {
+            let oauth = glab::is_oauth(cfg, host)?;
+            (glab::token(cfg, host)?, oauth)
+        }
+        Forge::Github => gh::token(cfg, host, user)?,
+    };
+    if expires {
+        wipe(&mut token);
+        return Err(format!(
+            "Diese Anmeldung bei {host} lässt sich nicht übernehmen\n{} erneuert ihr Token laufend (Anmeldung über den Browser), eine Kopie würde bald \
+             nicht mehr gelten. Bitte ein eigenes Token für den Ordner erstellen. Es wurde nichts geändert.",
+            forge.cli()
+        ));
+    }
+    Ok(token)
 }
 
 /// Asks the server who the token belongs to, before glab/gh store anything

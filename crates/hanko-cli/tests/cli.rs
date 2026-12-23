@@ -564,3 +564,232 @@ fn app_without_a_window_is_an_error() {
         assert!(h.hanko(args).unwrap_err().contains("ohne Oberfläche gebaut"), "{args:?}");
     }
 }
+
+/// Everything that can be refused about a login source is refused before a folder is created;
+/// after that, a failed login leaves the folder set up.
+#[test]
+fn add_can_reuse_a_login() {
+    let h = Home::new(&[]);
+    let add = |dir: &str, more: &[&str]| h.hanko(&[&["add", dir, "--email", "a@x"], more].concat());
+    let folders = || serde_json::from_str::<serde_json::Value>(&h.hanko(&["list", "--json"]).unwrap()).unwrap();
+    add("~/code/a", &["--gitlab", "git.invalid"]).unwrap();
+    add("~/code/plain", &[]).unwrap();
+
+    assert!(add("~/code/b", &["--login-from", "global"]).unwrap_err().contains("--gitlab HOST"));
+    assert!(add("~/code/b", &["--login-from", "plain"]).unwrap_err().contains("keine Anmeldung"));
+    assert!(add("~/code/b", &["--login-from", "nope"]).unwrap_err().contains("Kein Ordner"));
+    for other in [&["--github"][..], &["--gitlab", "other.invalid"]] {
+        let e = add("~/code/b", &[&["--login-from", "a"], other].concat()).unwrap_err();
+        assert!(e.contains("„a“ nutzt GitLab auf git.invalid"), "{e}");
+    }
+    assert!(add("~/code/b", &["--login-from", "plain", "--github"]).unwrap_err().contains("keine Anmeldung"));
+    assert_eq!(folders().as_array().unwrap().len(), 2);
+
+    // The server comes from the source folder, which is not signed in itself.
+    let e = add("~/code/b", &["--login-from", "a"]).unwrap_err();
+    assert!(e.contains("eingerichtet, aber noch nicht angemeldet") && e.contains("„a“ ist nicht bei git.invalid angemeldet"), "{e}");
+    let b = folders().as_array().unwrap().iter().find(|f| f["name"] == "b").unwrap().clone();
+    assert_eq!((b["forgeHost"].as_str(), b["applied"].as_bool()), (Some("git.invalid"), Some(true)));
+    assert!(h.hanko(&["login", "b", "--from", "a", "--token-stdin"]).is_err());
+
+    // Repeating the source's server is fine, also in other letter case.
+    let e = add("~/code/c", &["--login-from", "a", "--gitlab", "Git.Invalid"]).unwrap_err();
+    assert!(e.contains("eingerichtet, aber noch nicht angemeldet"), "{e}");
+}
+
+#[test]
+fn a_folder_named_global_is_not_mistaken_for_the_global_login() {
+    let h = Home::new(&[]);
+    for name in ["global", "b"] {
+        h.hanko(&["add", &format!("~/code/{name}"), "--email", "a@x", "--gitlab", "git.invalid"]).unwrap();
+    }
+    let from = |source: &str| h.hanko(&["login", "b", "--from", source]).unwrap_err();
+    let e = from("global");
+    assert!(e.contains("nicht eindeutig") && e.contains("~/code/global/"), "{e}");
+    assert!(from("~/code/global").contains("„global“ ist nicht bei git.invalid angemeldet"));
+    assert!(!from("global:max").contains("nicht eindeutig"));
+}
+
+/// `gh auth logout` revokes a browser login's token on the server. When a folder has taken that
+/// token over, removing the global login must not do that. The server does not exist, so a
+/// logout that tries to revoke fails.
+#[test]
+fn global_logout_keeps_a_reused_token_valid() {
+    if !["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].iter().any(|p| Path::new(p).exists()) {
+        return;
+    }
+    let h = Home::new(&[]);
+    let token = "gho_dummydummydummydummydummydummydummy1";
+    let hosts = h.path().join(".config/gh/hosts.yml");
+    std::fs::create_dir_all(hosts.parent().unwrap()).unwrap();
+    std::fs::write(&hosts, format!("ghe.invalid:\n    users:\n        max:\n            oauth_token: {token}\n    user: max\n    oauth_token: {token}\n")).unwrap();
+    let keychain = h.keychain().to_string_lossy().into_owned();
+    let security = |args: &[&str]| h.run("/usr/bin/security", &[args, &[keychain.as_str()]].concat()).status.success();
+    assert!(security(&["create-keychain", "-p", "test"]));
+    h.hanko(&["add", "~/code", "--email", "a@x", "--github", "ghe.invalid"]).unwrap();
+    let list: serde_json::Value = serde_json::from_str(&h.hanko(&["list", "--json"]).unwrap()).unwrap();
+    let id = list[0]["id"].as_str().unwrap();
+    assert!(security(&["add-generic-password", "-s", "hanko-gh", "-a", id, "-w", token]));
+
+    h.hanko(&["global", "logout", "github", "ghe.invalid"]).unwrap();
+    assert!(!std::fs::read_to_string(&hosts).unwrap().contains("ghe.invalid"));
+    assert!(security(&["find-generic-password", "-s", "hanko-gh", "-a", id]));
+}
+
+/// Stand-ins for gh, glab and curl in `~/bin`. The account is the token's part after `_`.
+/// `~/gh-global` and `~/glab-global/token` hold the global logins, `~/gh.log` gh's logouts.
+struct Tools(Home);
+
+const GH: &str = r#"
+own=${GH_TOKEN:-$GH_ENTERPRISE_TOKEN}
+global=$HOME/gh-global
+case "$1 $2" in
+"auth status")
+  if [ -n "$own" ]; then t=$own src=GH_TOKEN
+  elif [ -z "$GH_CONFIG_DIR" ] && [ -f "$global" ]; then t=$(cat "$global") src=keyring
+  else echo '{"hosts":{}}'; exit; fi
+  echo "{\"hosts\":{\"github.com\":[{\"state\":\"success\",\"active\":true,\"login\":\"${t#*_}\",\"tokenSource\":\"$src\"}]}}" ;;
+"auth token") cat "$global" && if [ -f "$HOME/gh-renews" ]; then echo "! this token will expire" >&2; fi ;;
+"auth logout")
+  echo "$*" >> "$HOME/gh.log"
+  case "$*" in *--no-revoke*) if [ -f "$HOME/gh-old" ]; then echo "unknown flag: --no-revoke" >&2; exit 1; fi ;; esac
+  rm "$global" ;;
+"config set") ;;
+*) exit 2 ;;
+esac
+"#;
+
+const GLAB: &str = r#"
+dir=${GLAB_CONFIG_DIR:-$HOME/glab-global}
+case "$1 $2" in
+"auth status")
+  [ -f "$dir/token" ] || { echo "x No token found"; exit 1; }
+  t=$(cat "$dir/token"); echo "Logged in to git.x as ${t#*_} (keyring)" ;;
+"auth login") mkdir -p "$dir"; cat > "$dir/token" ;;
+"config get") case "$3" in token) cat "$dir/token" ;; is_oauth2) [ ! -f "$dir/oauth" ] || echo true ;; esac ;;
+*) exit 2 ;;
+esac
+"#;
+
+/// The server: every token is valid and belongs to the account in its name.
+const CURL: &str = r#"
+IFS= read -r header
+name=${header#*_}
+printf '{"login":"%s","username":"%s"}\n\n200' "$name" "$name"
+"#;
+
+impl Tools {
+    /// With the folders `a` and `b` on `server`.
+    fn new(server: &[&str]) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Tools(Home::new(&[]));
+        for (name, script) in [("gh", GH), ("glab", GLAB), ("curl", CURL)] {
+            t.write(&format!("bin/{name}"), &format!("#!/bin/sh{script}"));
+            std::fs::set_permissions(t.0.path().join("bin").join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(t.0.run("/usr/bin/security", &["create-keychain", "-p", "test", &t.0.keychain().to_string_lossy()]).status.success());
+        for name in ["a", "b"] {
+            t.0.hanko(&[&["add", &format!("~/code/{name}"), "--email", "a@x"], server].concat()).unwrap();
+        }
+        t
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        let path = self.0.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn read(&self, file: &str) -> Option<String> {
+        std::fs::read_to_string(self.0.path().join(file)).ok()
+    }
+
+    /// `hanko login <args>`, with `token` on stdin.
+    fn login(&self, args: &[&str], token: &str) -> Result<String, String> {
+        self.write("stdin", token);
+        let home = self.0.path();
+        let out = Command::new(env!("CARGO_BIN_EXE_hanko"))
+            .arg("login")
+            .args(args)
+            .current_dir(&home)
+            .env("HOME", &home)
+            .env("HANKO_TEST_BIN", home.join("bin"))
+            .env("HANKO_KEYCHAIN", self.0.keychain())
+            .env_remove("HANKO_DATA_DIR")
+            .stdin(std::fs::File::open(home.join("stdin")).unwrap())
+            .output()
+            .unwrap();
+        if out.status.success() { Ok(String::from_utf8(out.stdout).unwrap()) } else { Err(String::from_utf8(out.stderr).unwrap()) }
+    }
+
+    /// The folder's token in hanko's own keychain entry.
+    fn stored(&self, folder: &str) -> Option<String> {
+        let list: serde_json::Value = serde_json::from_str(&self.0.hanko(&["list", "--json"]).unwrap()).unwrap();
+        let id = list.as_array().unwrap().iter().find(|f| f["name"] == folder).unwrap()["id"].as_str().unwrap().to_string();
+        let out = self.0.run("/usr/bin/security", &["find-generic-password", "-s", "hanko-gh", "-a", &id, "-w", &self.0.keychain().to_string_lossy()]);
+        out.status.success().then(|| String::from_utf8(out.stdout).unwrap().trim().to_string())
+    }
+}
+
+#[test]
+fn reuses_a_github_login_and_keeps_the_source() {
+    let t = Tools::new(&["--github"]);
+    t.write("gh-global", "gho_max");
+    // The token has to belong to the account that was asked for.
+    let e = t.login(&["a", "--from", "global:work"], "").unwrap_err();
+    assert!(e.contains("gehört zu max, nicht zu work"), "{e}");
+    assert_eq!(t.stored("a"), None);
+
+    assert!(t.login(&["a", "--from", "global"], "").unwrap().contains("angemeldet als max"));
+    t.login(&["b", "--from", "a"], "").unwrap();
+    assert_eq!((t.stored("a"), t.stored("b")), (Some("gho_max".into()), Some("gho_max".into())));
+    assert_eq!((t.read("gh-global"), t.read("gh.log")), (Some("gho_max".into()), None));
+}
+
+/// Signing in with a new token removes the global login. It is revoked, unless it is the same token.
+#[test]
+fn replacing_the_global_login_keeps_the_same_token_valid() {
+    let logout = "auth logout --hostname github.com --user max";
+    for (token, old_gh, log) in [
+        ("gho_max", false, format!("{logout} --no-revoke\n")),
+        ("ghp_max", false, format!("{logout}\n")),
+        // An older gh does not know the flag (and never revokes).
+        ("gho_max", true, format!("{logout} --no-revoke\n{logout}\n")),
+    ] {
+        let t = Tools::new(&["--github"]);
+        t.write("gh-global", "gho_max");
+        if old_gh {
+            t.write("gh-old", "");
+        }
+        t.login(&["a", "--token-stdin"], token).unwrap();
+        assert_eq!((t.read("gh.log"), t.read("gh-global")), (Some(log), None), "{token} {old_gh}");
+        assert_eq!(t.stored("a").as_deref(), Some(token));
+    }
+}
+
+#[test]
+fn refuses_logins_that_are_renewed() {
+    let t = Tools::new(&["--github"]);
+    t.write("gh-global", "gho_max");
+    t.write("gh-renews", "");
+    assert!(t.login(&["a", "--from", "global"], "").unwrap_err().contains("gh erneuert ihr Token laufend"));
+    assert_eq!(t.stored("a"), None);
+
+    let t = Tools::new(&["--gitlab", "git.x"]);
+    t.write("glab-global/token", "oauth_max");
+    t.write("glab-global/oauth", "");
+    assert!(t.login(&["a", "--from", "global"], "").unwrap_err().contains("glab erneuert ihr Token laufend"));
+}
+
+/// glab has one token per server, so a second account would switch the other folders.
+#[test]
+fn reuse_refuses_a_second_gitlab_account() {
+    let t = Tools::new(&["--gitlab", "git.x"]);
+    t.login(&["a", "--token-stdin"], "glpat_max").unwrap();
+    t.write("glab-global/token", "glpat_work");
+    let e = t.login(&["b", "--from", "global"], "").unwrap_err();
+    assert!(e.contains("schon mit einem anderen Konto angemeldet"), "{e}");
+    t.write("glab-global/token", "glpat_max");
+    assert!(t.login(&["b", "--from", "global"], "").unwrap().contains("angemeldet als max"));
+    assert!(t.read("glab-global/token").is_some());
+}
