@@ -70,8 +70,9 @@ Das Startskript reicht das Token als `GH_TOKEN` an gh weiter (bei GitHub Enterpr
 
 :::caution[GitHub Enterprise Server]
 gh schickt `GH_ENTERPRISE_TOKEN` an jeden Server außerhalb der GitHub-Cloud. Das Startskript bricht deshalb ab, wenn ein Argument
-oder `GH_REPO` einen anderen Server nennt, etwa `gh pr view https://fremd.example/…`. Links in `--body`, `--title`, `--notes`,
-`--description` und `--homepage` sind erlaubt. Server, die in gh-Aliasen oder -Erweiterungen stecken, erkennt es nicht.
+oder `GH_REPO` einen anderen Server nennt, etwa `gh pr view https://fremd.example/…`. Links in Texten
+(etwa `--body`, `--title`, `--notes`, auch als `-b`, `-t`, `-n`) sind erlaubt. Fragt git über `gh auth git-credential` nach dem Passwort
+für einen fremden Server, bekommt es keine Antwort. Server, die in gh-Aliasen oder -Erweiterungen stecken, erkennt es nicht.
 :::
 
 ## GitLab: geteilte Schlüsselbund-Einträge
