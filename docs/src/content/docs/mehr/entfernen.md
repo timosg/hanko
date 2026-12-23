@@ -29,4 +29,10 @@ etwa bei einem falsch gesetzten `HANKO_DATA_DIR`.
 - **SSH-Schlüssel**: Sie sind vielleicht schon bei GitLab oder GitHub eingetragen.
 - **Alle Sicherungen** (`~/.gitconfig.bak-…`, `~/.zshrc.bak-…`).
 
-Danach die App in den Papierkorb ziehen. Mit `cargo install` installiert: `cargo uninstall hanko-cli`.
+Danach das Programm selbst löschen, je nachdem, wie du es installiert hast:
+
+```sh
+brew uninstall hanko              # Homebrew
+rm ~/.local/bin/hanko             # aus dem Quellcode
+cargo uninstall hanko-cli         # nur CLI, mit cargo
+```

@@ -19,7 +19,7 @@ hanko rules                             # alle Regeln in ~/.gitconfig
 hanko adopt ~/code/kunde                # eine von Hand eingerichtete Regel übernehmen
 hanko global set --name "Max Muster" --email max@privat.de
 hanko shell install                     # glab/gh pro Ordner im Terminal
-hanko app                               # die Desktop-App öffnen
+hanko app                               # die Oberfläche in einem Fenster öffnen
 ```
 
 ## Überblick
@@ -163,4 +163,9 @@ Macht alles rückgängig, was hanko geändert hat. SSH-Schlüssel und Sicherunge
 
 ### `hanko app`
 
-Öffnet die Desktop-App.
+Öffnet die [Oberfläche](../../app/oberflaeche/) in einem eigenen Fenster. Das Terminal ist sofort wieder frei, und das Fenster bleibt
+offen, wenn du es schließt. Ist schon ein Fenster offen, kommt es nach vorn.
+
+| Option | |
+|---|---|
+| `--foreground` | Im Terminal laufen lassen, bis das Fenster geschlossen wird. Zeigt Fehlermeldungen |

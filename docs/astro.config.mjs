@@ -14,7 +14,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "hanko",
-      description: "Git-Identität pro Ordner: Name, E-Mail, SSH-Schlüssel und glab/gh-Anmeldung, als CLI und macOS-App.",
+      description: "Git-Identität pro Ordner: Name, E-Mail, SSH-Schlüssel und glab/gh-Anmeldung, als CLI mit Oberfläche für macOS.",
       logo: { src: "./src/assets/seal.svg", alt: "hanko" },
       favicon: "/favicon.svg",
       defaultLocale: "root",
@@ -29,7 +29,7 @@ export default defineConfig({
       sidebar: [
         { label: "Erste Schritte", items: [{ autogenerate: { directory: "start" } }] },
         { label: "Terminal", items: [{ autogenerate: { directory: "cli" } }] },
-        { label: "App", items: [{ autogenerate: { directory: "app" } }] },
+        { label: "Oberfläche", items: [{ autogenerate: { directory: "app" } }] },
         { label: "So funktioniert es", items: [{ autogenerate: { directory: "konzepte" } }] },
         { label: "Mehr", items: [{ autogenerate: { directory: "mehr" } }] },
       ],

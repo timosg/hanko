@@ -231,10 +231,10 @@ impl CliScope {
 
     /// `bin/hanko` -> the running hanko binary (the app's, or an installed CLI), so
     /// what brings the glab/gh wrappers into `PATH` also brings the `hanko` command.
-    /// Only for hanko's own binaries (`hanko-app` is the app before bundling), never for test runners.
+    /// Only for hanko's own binaries (`hanko-app` is the one `tauri dev` runs), never for test runners.
     fn link_cli(&self, bin: &Path) -> Result<(), String> {
         // Resolved: started through one of its own links, `bin/hanko` would end up pointing at itself.
-        let Ok(exe) = std::env::current_exe().and_then(fs::canonicalize) else { return Ok(()) };
+        let Ok(exe) = std::env::current_exe().and_then(fs::canonicalize).map(paths::upgrade_safe) else { return Ok(()) };
         if exe.file_name().is_none_or(|n| n != "hanko" && n != "hanko-app") {
             return Ok(());
         }

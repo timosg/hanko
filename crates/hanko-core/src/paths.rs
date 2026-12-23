@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// The app's bundle id; its data folder holds profiles.json and the glab/gh configs.
+/// The app's identifier; its data folder holds profiles.json and the glab/gh configs.
 pub const APP_ID: &str = "io.github.timosg.hanko";
 
 const BIN_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
@@ -17,7 +17,7 @@ pub fn home_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "HOME ist nicht gesetzt".to_string())
 }
 
-/// hanko's data folder, the same one the desktop app uses:
+/// hanko's data folder, the same one for CLI and window:
 /// `~/Library/Application Support/io.github.timosg.hanko`. `HANKO_DATA_DIR` overrides it (tests).
 pub fn data_dir() -> Result<PathBuf, String> {
     if let Some(dir) = std::env::var_os("HANKO_DATA_DIR").filter(|d| !d.is_empty()) {
@@ -101,6 +101,19 @@ pub fn real_dir(path: &str, home: &Path) -> Option<PathBuf> {
     }
 }
 
+/// Homebrew keeps every version in its own folder and deletes the old one on upgrade:
+/// `<prefix>/Cellar/hanko/0.1.0/bin/hanko` becomes `<prefix>/opt/hanko/bin/hanko`, which
+/// always leads to the current one. Other paths, or if that link is missing, stay unchanged.
+pub fn upgrade_safe(exe: PathBuf) -> PathBuf {
+    let parts: Vec<_> = exe.components().collect();
+    let Some(i) = parts.iter().position(|c| c.as_os_str() == "Cellar") else { return exe };
+    if parts.len() < i + 4 {
+        return exe;
+    }
+    let stable: PathBuf = parts[..i].iter().map(|c| c.as_os_str()).chain(["opt".as_ref(), parts[i + 1].as_os_str()]).chain(parts[i + 3..].iter().map(|c| c.as_os_str())).collect();
+    if std::fs::canonicalize(&stable).is_ok_and(|p| p == exe) { stable } else { exe }
+}
+
 /// Finds an executable in the well-known directories.
 pub fn resolve_bin(name: &str) -> Result<PathBuf, String> {
     BIN_DIRS
@@ -120,6 +133,23 @@ fn is_executable(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn homebrew_binaries_are_linked_through_opt() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prefix = tmp.path().canonicalize().unwrap();
+        let exe = prefix.join("Cellar/hanko/0.1.0/bin/hanko");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, "").unwrap();
+        // Without the `opt` link the real path is the only one that works.
+        assert_eq!(upgrade_safe(exe.clone()), exe);
+        std::fs::create_dir(prefix.join("opt")).unwrap();
+        std::os::unix::fs::symlink("../Cellar/hanko/0.1.0", prefix.join("opt/hanko")).unwrap();
+        assert_eq!(upgrade_safe(exe), prefix.join("opt/hanko/bin/hanko"));
+        for other in ["/Users/me/.local/bin/hanko", "/x/Cellar/hanko"] {
+            assert_eq!(upgrade_safe(other.into()), PathBuf::from(other));
+        }
+    }
 
     #[test]
     fn expands_tilde() {

@@ -1,4 +1,4 @@
-//! The desktop app: Tauri commands on top of [`hanko_core::Hanko`], the same core the
+//! The window (`hanko app`): Tauri commands on top of [`hanko_core::Hanko`], the same core the
 //! `hanko` CLI uses. Every command runs its work off the main thread.
 
 use hanko_core::forge::{self, Forge};
@@ -87,7 +87,7 @@ async fn pick_folder(app: tauri::AppHandle, start: Option<String>) -> Result<Opt
     .map_err(|e| e.to_string())?
 }
 
-/// Closes hanko (after removing everything, before it goes to the bin).
+/// Closes the window (after removing everything).
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
@@ -170,18 +170,45 @@ async fn run_checks(app: tauri::AppHandle, profile_id: String) -> Result<checks:
     blocking(app, move |h| h.run_checks(&profile_id)).await
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
+/// The Dock icon. Without an `.app` around the binary, macOS would show a generic one.
+fn set_dock_icon() {
+    use objc2::{AllocAnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+    let Some(main) = MainThreadMarker::new() else { return };
+    let data = NSData::with_bytes(include_bytes!("../icons/icon.png"));
+    let image = NSImage::initWithData(NSImage::alloc(), &data);
+    // SAFETY: on the main thread, with a valid image (or nil, which means the default icon).
+    unsafe { NSApplication::sharedApplication(main).setApplicationIconImage(image.as_deref()) };
+}
+
+fn to_front(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// Opens the window and returns when it is closed. If one is open already, that one comes
+/// to the front instead and this process ends.
+pub fn run() -> Result<(), String> {
     tauri::Builder::default()
+        // First, so a second start ends before it does anything else.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            to_front(app);
+        }))
         // Rust side only: the webview gets no `dialog:*` permission, just `pick_folder`.
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let hanko = Hanko::at(app.path().app_data_dir()?)?;
+            let hanko = Hanko::open()?;
+            set_dock_icon();
             // Keep the wrappers' view of the folders, the real binaries and `bin/hanko` current.
             if let Err(e) = hanko.refresh() {
                 eprintln!("hanko: {e}");
             }
             app.manage(hanko);
+            // Started from a terminal, macOS leaves the terminal in front otherwise.
+            to_front(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -213,5 +240,5 @@ pub fn run() {
             pick_folder,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .map_err(|e| format!("Fenster öffnen: {e}"))
 }

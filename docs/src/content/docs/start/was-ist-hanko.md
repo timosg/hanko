@@ -1,6 +1,6 @@
 ---
 title: Was ist hanko?
-description: Git-Identität pro Ordner, als Befehl im Terminal und als macOS-App.
+description: Git-Identität pro Ordner, als Befehl im Terminal, mit Oberfläche im eigenen Fenster.
 sidebar:
   order: 1
 ---
@@ -19,9 +19,9 @@ Adresse mit deinem GitHub-Token. Umschalten musst du nichts.
 
 Das ist alles normale Git- und Shell-Konfiguration. hanko läuft nicht im Hintergrund.
 
-## CLI und App
+## CLI und Oberfläche
 
-`hanko` ohne Argumente öffnet die macOS-App, mit Argumenten ist es die CLI. Beide teilen sich dieselben Daten.
+`hanko` ist ein einzelnes Programm für das Terminal. `hanko app` öffnet dazu ein Fenster. Beide teilen sich dieselben Daten.
 
 ## Was hanko nicht tut
 

@@ -89,7 +89,7 @@ pub struct Hanko {
 }
 
 impl Hanko {
-    /// The data folder the desktop app uses.
+    /// With the data folder from [`paths::data_dir`].
     pub fn open() -> Result<Self, String> {
         Self::at(paths::data_dir()?)
     }

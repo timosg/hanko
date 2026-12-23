@@ -1,19 +1,22 @@
-//! The `hanko` command: everything the desktop app does, from the terminal. Both run on
+//! The `hanko` command: everything the window (`hanko app`) does, from the terminal. Both run on
 //! [`hanko_core::Hanko`] and share one data folder, so a folder set up here shows up in the
-//! app and the other way round.
+//! window and the other way round.
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use hanko_core::checks::Level;
 use hanko_core::forge::{self, AuthStatus, Forge};
 use hanko_core::profiles::Profile;
-use hanko_core::{paths, Hanko, ProfileView};
+use hanko_core::{Hanko, ProfileView};
 use serde_json::json;
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 const ABOUT: &str = "Git-Identität pro Ordner: Name, E-Mail, SSH-Schlüssel und glab/gh-Anmeldung, \
-je nachdem, in welchem Ordner du arbeitest. Schreibt includeIf-Regeln in ~/.gitconfig, wie die hanko-App.";
+je nachdem, in welchem Ordner du arbeitest. Schreibt includeIf-Regeln in ~/.gitconfig.";
 
 const AFTER: &str = "Beispiele:
   hanko                                    Überblick über alle Ordner
@@ -21,7 +24,7 @@ const AFTER: &str = "Beispiele:
   hanko login firma                        Token für glab/gh dieses Ordners eingeben
   hanko which                              Welche Identität gilt hier?
   hanko shell install                      glab/gh (und hanko) pro Ordner im Terminal
-  hanko app                                Die Desktop-App öffnen";
+  hanko app                                Die Oberfläche in einem Fenster öffnen";
 
 #[derive(Parser)]
 #[command(name = "hanko", version, about = ABOUT, after_help = AFTER, disable_help_subcommand = true)]
@@ -104,8 +107,12 @@ enum Cmd {
         #[arg(short, long)]
         yes: bool,
     },
-    /// Die Desktop-App öffnen
-    App,
+    /// Die Oberfläche in einem Fenster öffnen
+    App {
+        /// Im Terminal laufen lassen, bis das Fenster geschlossen wird (zeigt Fehlermeldungen)
+        #[arg(long)]
+        foreground: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -204,7 +211,9 @@ struct EditArgs {
 }
 
 /// Runs the CLI with `args` (program name first) and returns the exit code.
-pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
+/// Runs the command line and returns the exit code. `window` opens the window and returns
+/// when it is closed; `None` in a build without it.
+pub fn run(args: impl IntoIterator<Item = OsString>, window: Option<fn() -> Result<(), String>>) -> i32 {
     let cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(e) => {
@@ -213,7 +222,10 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         }
     };
     let out = Out::new(cli.json);
-    let result = Hanko::open().and_then(|h| dispatch(&h, &out, cli.command.unwrap_or(Cmd::Status { offline: false })));
+    let result = match cli.command.unwrap_or(Cmd::Status { offline: false }) {
+        Cmd::App { foreground } => open_window(window, foreground),
+        cmd => Hanko::open().and_then(|h| dispatch(&h, &out, cmd)),
+    };
     match result {
         Ok(()) => 0,
         Err(e) => {
@@ -313,7 +325,7 @@ fn dispatch(h: &Hanko, out: &Out, cmd: Cmd) -> Result<(), String> {
         Cmd::Global { action } => global(h, out, action),
         Cmd::Shell { action } => shell(h, out, action.unwrap_or(ShellCmd::Status)),
         Cmd::Uninstall { yes } => uninstall(h, out, yes),
-        Cmd::App => open_app(),
+        Cmd::App { .. } => unreachable!("handled in run"),
     }
 }
 
@@ -732,13 +744,32 @@ fn uninstall(h: &Hanko, out: &Out, yes: bool) -> Result<(), String> {
     if r.errors.is_empty() { Ok(()) } else { Err("Nicht alles ließ sich entfernen, siehe oben".into()) }
 }
 
-fn open_app() -> Result<(), String> {
-    let status = std::process::Command::new("/usr/bin/open").args(["-b", paths::APP_ID]).status().map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("Die hanko-App ist nicht installiert (in /Applications)".into())
+/// Opens the window in a process of its own, so the prompt is free again and the window
+/// survives closing the terminal. With `foreground` in this process.
+fn open_window(window: Option<fn() -> Result<(), String>>, foreground: bool) -> Result<(), String> {
+    let window = window.ok_or("Dieses hanko ist ohne Oberfläche gebaut. Mit Oberfläche: `bun run tauri build`, siehe README.")?;
+    if foreground {
+        return window();
     }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut child = Command::new(exe)
+        .args(["app", "--foreground"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // Own process group: Ctrl-C and closing the terminal don't reach it.
+        .process_group(0)
+        .spawn()
+        .map_err(|e| format!("Fenster öffnen: {e}"))?;
+    // Long enough to notice a start that fails (e.g. over SSH, without a screen).
+    // Success this early means that a window was open already and has come to the front.
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_millis(100));
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            return if status.success() { Ok(()) } else { Err("Das Fenster ließ sich nicht öffnen. Mehr dazu zeigt `hanko app --foreground`.".into()) };
+        }
+    }
+    Ok(())
 }
 
 /* ---------- helpers ---------- */

@@ -136,3 +136,12 @@ fn own_github_token_is_deleted_even_if_gh_fails() {
         assert!(!security(&find), "{last_step:?}: {out:?}");
     }
 }
+
+/// This binary has no window: it has to say so instead of pretending to open one.
+#[test]
+fn app_without_a_window_is_an_error() {
+    let h = Home::new(&[]);
+    for args in [&["app"][..], &["app", "--foreground"]] {
+        assert!(h.hanko(args).unwrap_err().contains("ohne Oberfläche gebaut"), "{args:?}");
+    }
+}

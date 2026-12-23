@@ -1,66 +1,57 @@
 ---
 title: Installation
-description: hanko als App bauen oder nur die CLI installieren.
+description: hanko mit Homebrew oder aus dem Quellcode installieren.
 sidebar:
   order: 2
 ---
 
-import { Tabs, TabItem, Steps, Aside } from "@astrojs/starlight/components";
+import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
 
-hanko läuft auf **macOS**. Zum Bauen brauchst du [Rust](https://rustup.rs) und [Bun](https://bun.sh), für die App zusätzlich die
-Xcode Command Line Tools (`xcode-select --install`). Für die Anmeldung pro Ordner sollten `glab` und/oder `gh` installiert sein,
-zum Beispiel über Homebrew.
+hanko läuft auf **macOS** und ist eine einzelne Datei: der Befehl `hanko`, mit der Oberfläche hinter `hanko app`. Für die Anmeldung
+pro Ordner sollten `glab` und/oder `gh` installiert sein, zum Beispiel über Homebrew.
 
 <Tabs>
-  <TabItem label="App + CLI">
-    <Steps>
-    1. Quellcode holen und Abhängigkeiten installieren:
+  <TabItem label="Homebrew">
+    Verfügbar ab dem ersten [Release](https://github.com/timosg/hanko/releases):
 
-       ```sh
-       git clone https://github.com/timosg/hanko.git
-       cd hanko
-       bun install
-       ```
+    ```sh
+    brew install timosg/tap/hanko
+    ```
+  </TabItem>
+  <TabItem label="Aus dem Quellcode">
+    Braucht [Rust](https://rustup.rs), [Bun](https://bun.sh) und die Xcode Command Line Tools (`xcode-select --install`).
 
-    2. App bauen:
+    ```sh
+    git clone https://github.com/timosg/hanko.git
+    cd hanko
+    bun install
+    bun run tauri build        # → target/release/hanko
+    mkdir -p ~/.local/bin && install -m 755 target/release/hanko ~/.local/bin/hanko
+    ```
 
-       ```sh
-       bun run tauri build
-       # → target/release/bundle/macos/hanko.app
-       # → target/release/bundle/dmg/hanko_<version>_<arch>.dmg
-       ```
-
-    3. In den Programme-Ordner kopieren:
-
-       ```sh
-       cp -R target/release/bundle/macos/hanko.app /Applications/
-       ```
-
-    4. `hanko` ins Terminal bringen: In der App unter *glab und gh pro Ordner* auf **Einrichten** klicken, oder:
-
-       ```sh
-       /Applications/hanko.app/Contents/MacOS/hanko shell install
-       ```
-
-       Das legt `hanko` als Link auf die App-Binary in `~/Library/Application Support/io.github.timosg.hanko/bin` und verlinkt es
-       in `~/.local/bin`. Die App frischt den Link bei jedem Start auf.
-    </Steps>
+    `~/.local/bin` muss im `PATH` stehen.
   </TabItem>
   <TabItem label="Nur CLI">
+    Ohne Oberfläche, braucht nur [Rust](https://rustup.rs):
+
     ```sh
     git clone https://github.com/timosg/hanko.git
     cd hanko
     cargo install --path crates/hanko-cli
     # → ~/.cargo/bin/hanko
     ```
-
-    Mit `hanko app` öffnest du später die App, falls sie installiert ist.
   </TabItem>
 </Tabs>
 
-<Aside type="caution" title="Nicht signiert">
-Die App ist nicht mit einer Developer-ID signiert. Auf dem Mac, auf dem du sie gebaut hast, startet sie normal. Auf anderen Macs
-blockiert macOS den ersten Start. Klicke dann unter *Systemeinstellungen → Datenschutz & Sicherheit* auf **Dennoch öffnen**.
+Damit `gh` und `glab` im Terminal die Anmeldung des Ordners nutzen:
+
+```sh
+hanko shell install
+```
+
+<Aside type="note" title="Nicht signiert">
+hanko ist nicht mit einer Developer-ID signiert. Bei Homebrew und beim eigenen Build stört das nicht. Lädst du das Archiv dagegen mit
+dem Browser herunter, blockiert macOS den Start. `xattr -d com.apple.quarantine hanko` gibt die Datei frei.
 </Aside>
 
 ## Prüfen
