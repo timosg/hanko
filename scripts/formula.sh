@@ -29,6 +29,7 @@ class Hanko < Formula
 
   def install
     bin.install "hanko"
+    prefix.install "THIRD-PARTY-LICENSES.txt"
   end
 
   def caveats

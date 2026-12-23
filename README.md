@@ -124,7 +124,7 @@ Ein Cargo-Workspace mit drei Crates: `crates/hanko-core` (alles, was hanko tut, 
 | `crates/hanko-core/src/hanko.rs` | `Hanko`: jede Operation von CLI und App (Ordner speichern, aktivieren, entfernen, übernehmen, anmelden, prüfen, Wrapper, Deinstallation). Schreibzugriffe laufen unter einer Sperre auf `<Datenordner>/.lock`, damit App und CLI nie gleichzeitig schreiben. |
 | `crates/hanko-cli/src/lib.rs` | Der Befehl `hanko` (clap): Ausgabe als Text oder `--json` |
 | `src-tauri/src/main.rs` | Das ausgelieferte `hanko`: die CLI, mit dem Fenster hinter `hanko app` |
-| `scripts/` | `package.sh` baut und packt ein Release, `formula.sh` schreibt die Homebrew-Formula |
+| `scripts/` | `package.sh` baut und packt ein Release, `licenses.ts` sammelt dafür die Lizenzen der eingebauten Pakete, `formula.sh` schreibt die Homebrew-Formula |
 | `src-tauri/src/lib.rs` | Tauri-Commands, jeweils ein Aufruf in `Hanko` (`list_profiles`, `save_profile`, `delete_profile`, `apply_git_config`, `auth_status`, `auth_login`, `auth_logout`, `run_checks`, `git_overview`, `adopt_rule`, `set_global_identity`, `global_logins`, `global_logout`, `wrapper_*`, `uninstall_*`, dazu `list_ssh_keys`, `generate_ssh_key`, `copy_public_key`, `open_token_page`). Bei den `auth_*`-Commands wählt der Parameter `forge` zwischen `gitlab` und `github`. |
 | `crates/hanko-core/src/forge.rs` | Gemeinsames Modell (`Forge`, `AuthStatus`, …), Dispatch, Token-Handling |
 | `crates/hanko-core/src/gh.rs` | gh status (JSON)/login/logout/switch |
@@ -287,4 +287,4 @@ Sicherheitslücken bitte vertraulich melden, siehe [SECURITY.md](SECURITY.md).
 
 ## Lizenz
 
-[MIT](LICENSE)
+[MIT](LICENSE). Die Lizenzen der eingebauten Pakete und Schriften liegen jedem Release als `THIRD-PARTY-LICENSES.txt` bei.

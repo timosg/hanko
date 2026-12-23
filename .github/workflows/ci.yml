@@ -33,6 +33,8 @@ jobs:
       # Before cargo: the app embeds dist/.
       - run: bun run build
       - run: cargo test --workspace --locked
+      # Fails if something in the binary has no licence text, before a release does.
+      - run: bun scripts/licenses.ts aarch64-apple-darwin > /dev/null
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   audit:
