@@ -476,7 +476,16 @@ fn link_knows_which_git_folder_counts() {
     std::fs::create_dir_all(h.s("proj")).unwrap();
     assert!(h.run("/usr/bin/git", &["init", "-q", "--bare", &h.s("proj/.bare")]).status.success());
     std::fs::write(h.s("proj/.git"), "gitdir: ./.bare\n").unwrap();
-    assert!(h.run("/usr/bin/git", &["-C", &h.s("proj"), "worktree", "add", "-q", "--orphan", "-b", "main", &h.s("proj/main")]).status.success());
+    // A first commit by hand: `worktree add --orphan` needs git 2.42, Apple's may be older.
+    let git = |args: &[&str]| {
+        let out = h.run("/usr/bin/git", &[&["-C", &h.s("proj")], args].concat());
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+    let tree = git(&["hash-object", "-t", "tree", "-w", "/dev/null"]);
+    let commit = git(&["commit-tree", &tree, "-m", "x"]);
+    git(&["update-ref", "refs/heads/main", &commit]);
+    git(&["worktree", "add", "-q", &h.s("proj/main"), "main"]);
     h.hanko(&["link", "work", "~/proj"]).unwrap();
     assert_eq!(h.email("proj/main"), "work@x");
     assert!(h.hanko(&["link", "work", "~/proj/main"]).unwrap_err().contains("Worktree"));
