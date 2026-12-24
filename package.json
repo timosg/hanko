@@ -12,7 +12,7 @@
     "tauri": "tauri",
     "secrets": "bun run secrets:files && bun run secrets:history",
     "secrets:files": "bun --bun secretlint \"**/*\"",
-    "secrets:history": "betterleaks git . --ignore-file .betterleaksignore --redact --no-banner"
+    "secrets:history": "betterleaks git . --revision HEAD --ignore-file .betterleaksignore --redact --no-banner"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

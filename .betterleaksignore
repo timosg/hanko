@@ -1,3 +1,5 @@
 # SHA-256 of values that are not secrets. Get one from the `fingerprint` in a JSON report.
 # glpat-invalid-test-token-000, the made-up token in the glab.rs network test
 11fe3cc01e5c7279edbae4b7fb26b750644840804a52bbec74e7eb21db9ced4e
+# https://:branch@ghe.firma.de/, a made-up address in the cliscope.rs tests
+f38c764c8aa00b6578f4254a4dc6d9b50f88fa926e270ea7859bd1b707cd8662

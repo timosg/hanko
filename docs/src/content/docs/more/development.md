@@ -35,7 +35,7 @@ every release, and so does the search for secrets.
 ### Search for secrets
 
 Two tools look for tokens and keys committed by mistake: [secretlint](https://github.com/secretlint/secretlint) in the current files,
-[betterleaks](https://github.com/betterleaks/betterleaks) in the whole git history. Neither sends what it finds anywhere.
+[betterleaks](https://github.com/betterleaks/betterleaks) in the whole history of the current branch. Neither sends what it finds anywhere.
 
 ```sh
 brew install betterleaks          # once; secretlint comes with bun install
