@@ -7,7 +7,7 @@
 
 use crate::hanko::{Hanko, ProfileView, SaveResult};
 use crate::profiles::Profile;
-use crate::{fsutil, native, paths, profiles};
+use crate::{fsutil, native, paths, proc, profiles};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -469,25 +469,26 @@ impl Hanko {
     /// if it was linked to another one. From then on it is the user's choice, hanko keeps it.
     pub fn link(&self, profile_id: &str, path: &Path) -> Result<SaveResult, String> {
         // git compares its rules with the real path, so `<repo>/.mate/companion` has to be resolved.
-        let real = self.normalize_dir(path).filter(|p| p.is_dir()).ok_or_else(|| format!("Kein Ordner: {}", path.display()))?;
+        // Folder names may come from a foreign repo, line breaks included.
+        let shown = |p: &Path| proc::one_line(&p.to_string_lossy());
+        let real = self.normalize_dir(path).filter(|p| p.is_dir()).ok_or_else(|| format!("Kein Ordner: {}", shown(path)))?;
         if self.normalize_dir(&self.home).is_some_and(|h| h.starts_with(&real)) {
-            return Err(format!("{} enthält dein ganzes Home-Verzeichnis", real.display()));
+            return Err(format!("{} enthält dein ganzes Home-Verzeichnis", shown(&real)));
         }
-        // The link may have come with a cloned repo and lead anywhere, e.g. to all of `~/code`.
+        // The link may have come with a cloned repo and lead anywhere, e.g. to all of `~/code` or
+        // to another repo of the user. So the user has to name the real folder.
         let typed = paths::expand_tilde_with(&path.to_string_lossy(), &self.home)?;
-        if let Some(link) = symlink_in(&typed, &self.home)
-            && own_git_dir(&real).is_none()
-        {
+        if let Some(link) = symlink_in(&typed, &self.home) {
             return Err(format!(
-                "{} führt über einen Link zu {}\nDort liegt kein eigenes Git-Repo, und der Link kann aus einem fremden Repo stammen ({}). Wenn du diesen Ordner meinst, gib ihn direkt an.",
-                path.display(),
-                self.stored_dir(&real),
-                link.display()
+                "{} führt über einen Link zu {}\nDer Link kann aus einem fremden Repo stammen ({}). Wenn du diesen Ordner meinst, gib ihn direkt an.",
+                shown(path),
+                proc::one_line(&self.stored_dir(&real)),
+                shown(&link)
             ));
         }
         // A rule for it would never match: git goes by the main repo's folder.
         if real.join(".git").exists() && own_git_dir(&real).is_none() {
-            return Err(format!("{} ist ein Worktree oder Submodul\nDafür gilt automatisch der Ordner des Haupt-Repos. Ordne bei Bedarf das Haupt-Repo zu.", real.display()));
+            return Err(format!("{} ist ein Worktree oder Submodul\nDafür gilt automatisch der Ordner des Haupt-Repos. Ordne bei Bedarf das Haupt-Repo zu.", shown(&real)));
         }
         let dir = self.stored_dir(&real);
         let mut result = self.locked(|| {

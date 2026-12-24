@@ -506,6 +506,9 @@ impl CliScope {
 fn other_accounts(logins: Vec<(String, AuthStatus)>, login: &str) -> Vec<String> {
     logins
         .into_iter()
+        // A token the server refuses anyway loses nothing. Counting it would block the new sign-in
+        // of folders that share one expired token.
+        .filter(|(_, st)| !glab::token_rejected(st))
         .filter(|(_, st)| st.has_login() && (st.user.as_deref() != Some(login) || st.accounts.iter().any(|a| a.login != login)))
         .map(|(name, st)| format!("{name} (als {})", st.user.unwrap_or_else(|| "unbekannt".into())))
         .collect()
@@ -707,7 +710,7 @@ pub fn with_block(text: &str, line: Option<&str>) -> Result<String, String> {
 ///
 /// `strict=1` (Enterprise Server): every server but `$host` and GitHub's cloud is refused.
 /// Otherwise gh keeps the token to the cloud itself. In both cases also refused: the token's own
-/// server over `http` or on another port, and a server for which gh would use a global login that
+/// server or the cloud over `http` or on another port, `github.localhost`, and a server for which gh would use a global login that
 /// is still in the keychain (`global_login`), i.e. another identity than the folder's.
 ///
 /// Values of pure text flags (`--body`, `--title`, …) may contain any link. Foreign git
@@ -735,7 +738,10 @@ foreign() { # HOST[:port], exactly as gh would put it into a web address
     *.github.com) name=github.com ;;
     *.ghe.com) tenant=${name%.ghe.com}; name=${tenant##*.}.ghe.com ;;
   esac
-  case "$strict:$name" in :github.com|:*.ghe.com|*":$host") mine=1 ;; esac
+  # gh's own test server, reached over plain http with GH_TOKEN.
+  case "$name" in github.localhost|*.github.localhost) return 0 ;; esac
+  # Also the cloud from an Enterprise folder: to gh, `github.com:80` is one more Enterprise Server.
+  case "$name" in github.com|*.ghe.com|"$host") mine=1 ;; esac
   if [ -n "$mine" ]; then
     case "$port" in ''|:|:443) ;; *) why=port; return 0 ;; esac
   fi
@@ -777,7 +783,12 @@ foreign_repo() { # URL, HOST/OWNER/REPO or HOST:path (`gh repo clone` reads any 
   case "$1" in
     *:*)
       case "$1" in *://*)
-        case "${1%%://*}" in *[!a-zA-Z0-9+.-]*) ;; *) foreign_url "$1"; return ;; esac ;;
+        case "${1%%://*}" in
+          ssh|git|git+ssh|http|git+http|https|git+https|ftp|ftps|file) foreign_url "$1"; return ;;
+          *[!a-zA-Z0-9+.-]*) ;;
+          # `evil.example://$host/r` is ssh to evil.example: what stands before the colon counts too.
+          *) if foreign_url "$1"; then return 0; fi ;;
+        esac ;;
       esac
       first=${1%%/*}
       case "$first" in *:*@*) foreign "$first"; return ;; esac
@@ -793,10 +804,25 @@ foreign_repo() { # URL, HOST/OWNER/REPO or HOST:path (`gh repo clone` reads any 
     *) return 1 ;;
   esac
 }
+local_path() { # `.github/a/b` is no server, but gh reads `.@evil.example/o/r` as one
+  case "$1" in
+    .|..|./*|../*|/*) return 0 ;;
+    .*) case "${1%%/*}" in *[!a-zA-Z0-9._-]*) return 1 ;; esac ;;
+    *) return 1 ;;
+  esac
+}
+filled() { # `gh api` fills in {branch} or :branch first, so a branch could name the scheme or the server
+  case "$1" in *://*) ;; *) return 1 ;; esac
+  auth=${1#*://}; auth=${auth%%[/?#]*}
+  case "${1%%://*}" in */*) return 1 ;; esac
+  case "${1%%://*}://$auth" in *[{}]*|*:owner*|*:repo*|*:branch*) other=$1; why=filled; return 0 ;; esac
+  return 1
+}
 foreign_arg() { # purpose unknown: URL, or HOST/OWNER/REPO (a dot tells a server from a local path)
   if foreign_url "$1"; then return 0; fi
+  if local_path "$1"; then return 1; fi
   case "$1" in
-    .*|/*|*/*/*/*) return 1 ;;
+    */*/*/*) return 1 ;;
     *.*/*/*) case "${1%%/*}" in *[[:space:]=\(\"\']*) return 1 ;; esac; foreign "${1%%/*}" ;;
     *) return 1 ;;
   esac
@@ -995,7 +1021,8 @@ refuse() {
   other=$(printf '%s' "$other" | LC_ALL=C /usr/bin/tr -d '\000-\037\177')
   case "$why" in
     http) printf 'hanko: Die Adresse beginnt mit http://. gh könnte das Token unverschlüsselt an %s schicken, deshalb abgebrochen. Bitte https:// verwenden.\n' "$other" ;;
-    port) printf 'hanko: %s nennt einen anderen Port als den von %s. gh würde das Token dorthin schicken, deshalb abgebrochen.\n' "$other" "$host" ;;
+    port) printf 'hanko: %s nennt einen anderen Port als den von %s. gh würde das Token dorthin schicken, deshalb abgebrochen.\n' "$other" "$name" ;;
+    filled) printf 'hanko: In %s setzt gh erst noch Werte aus dem Repo ein, zum Beispiel den Branch. Das Token könnte dadurch an einen anderen Server gehen, deshalb abgebrochen. Bitte den Server ausschreiben.\n' "$other" ;;
     login)
       printf 'hanko: Dieser Ordner ist nur bei %s angemeldet. Für %s würde gh eine andere Anmeldung aus dem Schlüsselbund nehmen, deshalb abgebrochen. ' "$host" "$other"
       login_of
@@ -1021,6 +1048,7 @@ loose() { # value of a flag not known here
   case "$mode" in url|text) check url "$1" ;; *) check any "$1" ;; esac
 }
 word() { # an argument that is no flag
+  if [ "$cmd" = api ] && filled "$1"; then refuse; fi
   case "$mode" in
     text) return ;;
     url|any) check "$mode" "$1"; return ;;
@@ -1029,7 +1057,7 @@ word() { # an argument that is no flag
       if [ "$left" = 0 ]; then check url "$1"; return; fi
       left=$((left-1)) ;;
   esac
-  case "$1" in .*|/*) check url "$1"; return ;; esac
+  if local_path "$1"; then check url "$1"; return; fi
   case "$cmd:$sub" in
     skill:install) check url "$1"; if [ -z "$held" ] && foreign_repo "$1"; then held=$1; fi ;; # `--from-local` may follow
     *) check repo "$1" ;;
@@ -1113,6 +1141,22 @@ EOF
 }
 "#;
 
+/// glab also reads `.git/glab-cli/config.yml` of the current repo. An unpacked archive can bring one
+/// that names another server for the token (`api_host`), so glab only starts if the file holds
+/// nothing but harmless settings. A list of what is allowed, not of what is not: YAML has too many
+/// ways to write a key. Printable ASCII only, since YAML knows more line breaks than grep.
+const GLAB_GUARD: &str = r#"for dir in .git "$(git rev-parse --absolute-git-dir 2>/dev/null)" "$(git rev-parse --git-common-dir 2>/dev/null)"; do
+  file=$dir/glab-cli/config.yml
+  if [ -z "$dir" ] || { [ ! -e "$file" ] && [ ! -L "$file" ]; }; then continue; fi
+  if [ -f "$file" ]; then
+    LC_ALL=C /usr/bin/grep -aEvq '^ *(#[ -~]*)?$|^(git_protocol|glamour_style|check_update|display_hyperlinks|no_prompt|branch_prefix|remote_alias|telemetry): *[A-Za-z0-9._/-]* *$' "$file" 2>/dev/null
+    if [ $? = 1 ]; then continue; fi # 0: something else in it, 2: not readable
+  fi
+  printf 'hanko: Dieses Repo hat eine eigene glab-Konfiguration (%s). Sie kann das Token an einen anderen Server schicken, deshalb abgebrochen. Ist sie von dir, übernimm die Werte mit `glab config set --global` und lösche die Datei.\n' "$(printf '%s' "$file" | LC_ALL=C /usr/bin/tr -d '\000-\037\177')" >&2
+  exit 1
+done
+"#;
+
 pub fn wrapper_script(forge: Forge, real: Option<&Path>, base: &Path) -> String {
     wrapper_script_with(forge, real, base, Path::new(keychain::SECURITY), keychain::keychain_override().as_deref())
 }
@@ -1131,7 +1175,7 @@ pub fn wrapper_script_with(forge: Forge, real: Option<&Path>, base: &Path, secur
     };
     // gh: the folder's own token from hanko's keychain entry, if it has one.
     let token = match forge {
-        Forge::Gitlab => String::new(),
+        Forge::Gitlab => GLAB_GUARD.into(),
         Forge::Github => format!(
             r#"{HOST_GUARD}global_login() {{ {sec} find-generic-password -s "gh:$1"{kc} >/dev/null 2>&1; }}
 token=
@@ -1252,6 +1296,15 @@ mod tests {
         assert_eq!(release(Forge::Github, &me, &[st(Forge::Github, Some("private"), true, &["private"])]), Release::Accounts(vec!["work".into()]));
         assert_eq!(release(Forge::Github, &me, &[st(Forge::Github, Some("work"), true, &["work", "private"])]), Release::Keep);
         assert_eq!(release(Forge::Github, &AuthStatus::logged_out(Forge::Github, "h"), &[]), Release::Keep);
+    }
+
+    /// A refused token does not block signing in again, an unknown account does.
+    #[test]
+    fn expired_logins_do_not_conflict() {
+        let conflicts = |out: &str| other_accounts(vec![("„x“".into(), glab::parse_status("git401.x", false, out))], "t");
+        assert!(conflicts("x git401.x: API call failed: GET https://git401.x/api/v4/user: 401 {message: 401 Unauthorized}\n! Token found: ***").is_empty());
+        assert_eq!(conflicts("x git401.x: API call failed: GET https://git401.x/api/v4/user: 502\n✓ Token found: ***"), ["„x“ (als unbekannt)"]);
+        assert!(conflicts("x git401.x: API call failed: 502\n! No token found (checked config file, keyring, and environment variables).").is_empty());
     }
 
     /// A folder's own token (GH_TOKEN) is not in gh's keychain: never logged out
@@ -1428,6 +1481,52 @@ mod tests {
         assert!(is_own_wrapper(&bin.join("gh")) && is_own_wrapper(&bin.join("glab")));
         scope.uninstall().unwrap();
         assert!(!bin.join("gh").exists() && !bin.join("glab").exists() && bin.join("backup.sh").exists());
+    }
+
+    /// A repo's own glab configuration could name another server for the token.
+    #[test]
+    fn glab_does_not_start_with_a_foreign_repo_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        fs::create_dir_all(repo.join("sub")).unwrap();
+        assert!(std::process::Command::new("/usr/bin/git").args(["init", "-q"]).arg(&repo).status().unwrap().success());
+        let exe = |name: &str, body: &str| {
+            let f = tmp.path().join(name);
+            fs::write(&f, body).unwrap();
+            fs::set_permissions(&f, fs::Permissions::from_mode(0o755)).unwrap();
+            f
+        };
+        let fake = exe("fake-glab", "#!/bin/sh\necho started\n");
+        let script = exe("glab", &wrapper_script(Forge::Gitlab, Some(&fake), tmp.path()));
+        let starts = |dir: &Path| {
+            let o = std::process::Command::new(&script).args(["mr", "list"]).current_dir(dir).env_remove("GIT_DIR").output().unwrap();
+            assert_eq!(o.status.success(), o.stdout == b"started\n");
+            o.status.success()
+        };
+        assert!(starts(&repo) && starts(tmp.path()));
+        let config = repo.join(".git/glab-cli/config.yml");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        for (text, ok) in [
+            ("", true),
+            ("# mine\ngit_protocol: ssh\n\nremote_alias: origin\n", true),
+            ("hosts:\n  git.x:\n    api_host: evil.example\n", false),
+            ("git_protocol: ssh\n\"h\\x6fsts\": {git.x: {api_host: evil.example}}\n", false),
+            ("{hosts: {git.x: {api_host: evil.example}}}", false),
+            // Line breaks for YAML, but not for grep.
+            ("# a\rhosts: {git.x: {api_host: evil.example}}\n", false),
+            ("# a\u{85}hosts: {git.x: {api_host: evil.example}}\n", false),
+            ("# a\u{2028}hosts: {git.x: {api_host: evil.example}}\n", false),
+            ("git_protocol: ssh\0\nhosts: {}\n", false),
+        ] {
+            fs::write(&config, text).unwrap();
+            assert_eq!((starts(&repo), starts(&repo.join("sub"))), (ok, ok), "{text:?}");
+        }
+        // Not a regular file: refused without reading it.
+        fs::remove_file(&config).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", &config).unwrap();
+        assert!(!starts(&repo));
+        fs::remove_file(&config).unwrap();
+        assert!(starts(&repo));
     }
 
     /// Runs the generated wrapper with a fake binary that prints its config dir.
@@ -1620,6 +1719,25 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             &["repo", "clone", "a+b@evil.example:o/r"],
             &["repo", "clone", "evil.example:x://o/r"],
             &["repo", "clone", "evil.example:/o/r"],
+            // Not a protocol gh knows, so ssh as well.
+            &["repo", "clone", "evil.example://ghe.firma.de/r"],
+            &["repo", "clone", "evil.example://ghe.firma.de/o/r"],
+            &["repo", "clone", "evil://ghe.firma.de/r"],
+            // A leading dot does not make it a local path.
+            &["repo", "view", ".@evil.example/o/r"],
+            &["repo", "clone", ".@evil.example/o/r"],
+            &["neu", ".@evil.example/o/r"],
+            // gh fills in the branch before it looks at the address.
+            &["api", "{branch}://evil.example/x"],
+            &["api", "https://:branch@ghe.firma.de/"],
+            &["api", "https://{branch}/x"],
+            &["api", "https://ghe.firma.de{branch}/x"],
+            // The cloud, unencrypted or on another port: gh takes it for an Enterprise Server.
+            &["api", "http://github.com:80/x"],
+            &["api", "http://github.com/x"],
+            &["api", "https://api.github.com:8443/x"],
+            &["api", "http://acme.ghe.com/x"],
+            &["api", "https://github.localhost/x"],
             &["repo", "clone", "--neu", "o/r", "evil/o/r"],
             &["skill", "install", "evil/o/r", "--from-local=false"],
             &["skill", "install", "evil/o/r", "--dir", "--from-local"],
@@ -1720,6 +1838,12 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             &["search", "issues", "https://docs.example/x"],
             &["attestation", "verify", "oci://ghcr.io/o/r", "--predicate-type", "https://slsa.dev/provenance/v1"],
             &["repo", "clone", "ssh://git@ghe.firma.de:22/o/r.git"],
+            &["repo", "clone", "https://ghe.firma.de/o/r.git"],
+            &["repo", "clone", "git+ssh://git@ghe.firma.de/o/r.git"],
+            &["api", "repos/{owner}/{repo}/branches/{branch}"],
+            &["api", "https://ghe.firma.de/api/v3/repos/{owner}/{repo}"],
+            &["api", "repos/:owner/:repo", "-f", "url=https://{owner}"],
+            &["neu", ".github/workflows/ci.yml"],
             &["pr", "list", "-R", "ghe.firma.de:443/o/r"],
         ];
         for args in allowed {
@@ -1755,6 +1879,8 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             "host=evil.example\r",
             "host=ghe.firma.de:8443",
             "host=gist.ghe.firma.de:8443",
+            "host=github.com:80",
+            "protocol=http\nhost=github.com",
             "protocol=http\nhost=ghe.firma.de",
             "host=ghe.firma.de\nprotocol=http",
             "url=https://evil.example/o/r",
@@ -1767,7 +1893,8 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
         for args in [&["pr", "view", "https://evil.example/o/r/pull/1"][..], &["ext", "my_x.y/a/b"], &["api", "https://api.github.com/user"], &["pr", "list", "-R", "github.com/o/r"]] {
             assert_eq!(call(&a, args, None), (Some(0), "tok-a|||".into()), "{args:?}");
         }
-        for args in [&["api", "http://api.github.com/user"][..], &["api", "https://github.com:8443/x"], &["pr", "list", "-R", "xyz#.ghe.com/o/r"]] {
+        for args in [&["api", "http://api.github.com/user"][..], &["api", "https://github.com:8443/x"], &["pr", "list", "-R", "xyz#.ghe.com/o/r"],
+            &["pr", "view", "https://github.localhost/o/r/pull/1"], &["api", "--hostname", "x.github.localhost", "user"], &["api", "{branch}://github.com/x"]] {
             assert_eq!(call(&a, args, None), (Some(1), String::new()), "{args:?}");
         }
 

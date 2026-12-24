@@ -192,6 +192,16 @@ pub fn one_line(s: &str) -> String {
     strip_ansi(s).replace(['\n', '\t'], " ")
 }
 
+/// Foreign text quoted in a sentence of hanko's own: one line without padding, at most `max`
+/// characters, so it can neither flood the output nor wrap into something like a line of its own.
+pub fn short(s: &str, max: usize) -> String {
+    let line = one_line(s).split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(max) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line,
+    }
+}
+
 /// Text from a server or another tool, safe to print in a terminal: no colour codes and no
 /// other control characters (a raw ESC could set the clipboard or the window title).
 /// Newlines and tabs stay.
@@ -254,6 +264,12 @@ mod tests {
             assert_eq!((out.stdout.as_str(), out.timed_out), ("a\n", timed_out));
             assert!(start.elapsed() < Duration::from_secs(15), "{script}");
         }
+    }
+
+    #[test]
+    fn quotes_foreign_text_briefly() {
+        assert_eq!(short(" a\n\n  ● b\t\u{1b}[31mc ", 200), "a ● b c");
+        assert_eq!((short("äöü", 3), short("äöüß", 3)), ("äöü".into(), "äöü…".into()));
     }
 
     #[test]

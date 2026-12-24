@@ -10,6 +10,29 @@ use crate::forge::{self, Account, AuthStatus, Cfg, Forge, LoginResult};
 use crate::{paths, proc};
 use std::time::Duration;
 
+/// Account name of a login whose token glab has, but could not check (server down, token expired).
+const UNKNOWN: &str = "unbekannt";
+
+/// A line of `glab auth status` without its mark (`x`, `✓`, `!`).
+fn unmarked(line: &str) -> &str {
+    match line.split_once(' ') {
+        Some((mark, rest)) if mark.chars().count() == 1 => rest.trim_start(),
+        _ => line,
+    }
+}
+
+/// glab itself says that it has no token. Only then is there no login: a failed check proves
+/// nothing, and the server's error text must not pass for glab's own words.
+fn no_token(host: &str, lines: &[String]) -> bool {
+    let says = |text: &str| lines.iter().any(|l| unmarked(l).starts_with(text));
+    !says("Token found") && (says("No token found") || says(&format!("{host} has not been authenticated")))
+}
+
+/// The server no longer accepts the stored token (HTTP 401), so nobody can use it.
+pub fn token_rejected(st: &AuthStatus) -> bool {
+    !st.authenticated && st.user.is_none() && st.lines.iter().any(|l| l.contains("API call failed") && l.replace(&st.host, "").contains("401"))
+}
+
 pub fn parse_status(host: &str, exit_ok: bool, output: &str) -> AuthStatus {
     let lines: Vec<String> = output
         .lines()
@@ -25,9 +48,12 @@ pub fn parse_status(host: &str, exit_ok: bool, output: &str) -> AuthStatus {
     });
     let has_error = lines.iter().any(|l| l.starts_with("x ") || l.starts_with('✗'));
     let authenticated = exit_ok && !has_error;
+    let unchecked = user.is_none() && !authenticated && !no_token(host, &lines);
     let accounts = user
         .iter()
-        .map(|u| Account { login: u.clone(), active: true, ok: authenticated, shared: true, expires: false })
+        .map(String::as_str)
+        .chain(unchecked.then_some(UNKNOWN))
+        .map(|u| Account { login: u.into(), active: true, ok: authenticated, shared: true, expires: false })
         .collect();
     AuthStatus { forge: Forge::Gitlab, host: host.to_string(), authenticated, user, accounts, lines }
 }
@@ -190,8 +216,7 @@ pub fn remove(cfg: &Cfg, host: &str) -> Result<(), String> {
         // Nothing to log out is fine. Anything else might leave a token
         // behind, so stop before touching the config.
         let st = status(cfg, host)?;
-        let nothing = st.lines.iter().any(|l| l.contains("No token found") || l.contains("has not been authenticated"));
-        if !nothing {
+        if !no_token(host, &st.lines) {
             return Err(e);
         }
     }
@@ -219,6 +244,19 @@ mod tests {
         assert!(s.user.is_none());
         assert!(s.accounts.is_empty());
         assert!(s.lines[0].starts_with("x git.example.org has not"));
+    }
+
+    /// A failed check is not "no login", or a logout would leave the token in the keychain.
+    #[test]
+    fn unchecked_token_counts_as_login() {
+        let login = |out: &str| parse_status("git.x", false, out).has_login();
+        assert!(login("git.x\n  x git.x: API call failed: 502\n  ✓ Token found: ***"));
+        assert!(login("git.x\n  x git.x: API call failed: 502\n"));
+        assert!(!login("git.x\n  x git.x: API call failed: 401\n  ! No token found (checked config file, keyring, and environment variables)."));
+        assert!(!login("x No token found"));
+        // What the server writes does not count.
+        assert!(login("x git.x: API call failed: No token found"));
+        assert!(login("x git.x: API call failed: 500\n! No token found\n✓ Token found: ***"));
     }
 
     #[test]

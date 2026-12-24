@@ -117,7 +117,8 @@ shows "(GH_TOKEN)" as the source.
 
 :::caution[GitHub Enterprise Server]
 gh sends `GH_ENTERPRISE_TOKEN` to any server outside GitHub's cloud. The wrapper therefore stops if an argument or `GH_REPO` names a
-different server, as in `gh pr view https://other.example/…`, or if a link uses `http://` or another port. Links in text are allowed (such as `--body`, `--title` and `--notes`, also as
+different server, as in `gh pr view https://other.example/…`, if a link uses `http://` or another port, or if `gh api` would fill in the
+server from a placeholder such as `{branch}`. Links in text are allowed (such as `--body`, `--title` and `--notes`, also as
 `-b`, `-t` and `-n`). If Git asks for another server's password through `gh auth git-credential`, it gets no answer. The wrapper does not
 detect servers hidden in gh aliases or extensions.
 :::
@@ -125,6 +126,12 @@ detect servers hidden in gh aliases or extensions.
 A folder's sign-in counts only for its own server. If an argument names another one and gh still has a sign-in for it in the keychain, gh
 would use that account. The wrapper stops instead and says how to remove the sign-in, depending on whether it is the global one, an older
 one of another folder, or belongs to nothing hanko knows.
+
+## GitLab: settings inside a repo
+
+glab also reads `.git/glab-cli/config.yml` of the current repo. An unpacked archive can bring such a file and name another server for your
+token there. The wrapper therefore stops if the file contains anything but harmless settings such as `git_protocol`. If the file is yours,
+move the settings to `glab config set --global` and delete it.
 
 ## GitLab: shared keychain entries
 

@@ -855,16 +855,22 @@ fn global(h: &Hanko, out: &Out, action: Option<GlobalCmd>) -> Result<(), String>
             let o = h.overview()?;
             let logins = Hanko::global_logins()?;
             let hosts: Vec<&AuthStatus> = logins.iter().flat_map(|f| &f.hosts).filter(|s| s.has_login()).collect();
-            out.json_or(&json!({ "identity": o.global, "logins": hosts }), || {
+            // Not checked is not "none": a login there would still count.
+            let failed: Vec<_> = logins.iter().filter_map(|f| f.error.as_deref().map(|e| (f.cli, e))).collect();
+            let errors: Vec<_> = failed.iter().map(|(cli, e)| json!({ "cli": cli, "error": e })).collect();
+            out.json_or(&json!({ "identity": o.global, "logins": hosts, "errors": errors }), || {
                 let id = [o.global.name.clone(), o.global.email.clone().map(|e| format!("<{e}>"))].into_iter().flatten().collect::<Vec<_>>().join(" ");
                 println!("{} {}", out.paint("1", "Standard-Identität:"), if id.is_empty() { "keine".into() } else { id });
                 if hosts.is_empty() {
-                    println!("{} keine", out.paint("1", "Globale Anmeldungen:"));
+                    println!("{} {}", out.paint("1", "Globale Anmeldungen:"), if failed.is_empty() { "keine" } else { "unbekannt" });
                 } else {
                     println!("{}", out.paint("1", "Globale Anmeldungen (gelten überall ohne eigene):"));
                     for s in hosts {
                         println!("  {} {} · {} als {}  {}", out.dot(Level::Warn), s.forge.cli(), s.host, s.user.as_deref().unwrap_or("?"), out.paint("2", &format!("`hanko global logout {} {}`", forge_name(s.forge), s.host)));
                     }
+                }
+                for (cli, e) in &failed {
+                    println!("  {} {cli} ließ sich nicht prüfen: {}", out.dot(Level::Warn), error_body(e).replace('\n', "\n    "));
                 }
             })
         }

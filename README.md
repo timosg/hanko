@@ -37,7 +37,7 @@ bun run tauri build        # → target/release/hanko
 mkdir -p ~/.local/bin && install -m 755 target/release/hanko ~/.local/bin/hanko
 ```
 
-`~/.local/bin` must be in your `PATH`. To build only the command, without the app, run `cargo install --path crates/hanko-cli`. That
+`~/.local/bin` must be in your `PATH`. To build only the command, without the app, run `cargo install --locked --path crates/hanko-cli`. That
 needs only Rust.
 
 </details>

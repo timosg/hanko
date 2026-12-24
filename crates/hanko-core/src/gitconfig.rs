@@ -394,7 +394,15 @@ impl GitConfigPaths {
                 let cmd = current.ssh_command.as_deref().unwrap_or_default().replacen(cur.as_str(), k, 1);
                 changes.push(("core.sshCommand", Some(cmd)))
             }
-            (Some(k), _) => changes.push(("core.sshCommand", Some(format!("ssh -i {k} -o IdentitiesOnly=yes")))),
+            (Some(k), _) => {
+                let cmd = with_ssh_key(current.ssh_command.as_deref().unwrap_or_default(), k).ok_or_else(|| {
+                    format!(
+                        "Der SSH-Befehl in {} lässt sich nicht ändern\nhanko kann den Schlüssel darin nicht sicher austauschen, ohne deine eigenen Optionen zu verlieren. Bitte core.sshCommand dort selbst anpassen.",
+                        path.display()
+                    )
+                })?;
+                changes.push(("core.sshCommand", Some(cmd)))
+            }
             // Drop only the key: a command that is nothing else goes, custom options stay.
             (None, Some(_)) => {
                 let cmd = current.ssh_command.as_deref().unwrap_or_default();
@@ -529,6 +537,20 @@ impl GitConfigPaths {
     pub fn backup(&self) -> Result<PathBuf, String> {
         backup_file(&self.gitconfig())
     }
+}
+
+/// `cmd` with `key` instead of its own key, all other options kept. `None` if it is not a plain
+/// `ssh` call, or if quotes make it unclear where the old key ends.
+fn with_ssh_key(cmd: &str, key: &str) -> Option<String> {
+    let mut rest = cmd.split_whitespace();
+    let ssh = rest.next().unwrap_or("ssh");
+    let quoted_key = cmd.split_whitespace().zip(cmd.split_whitespace().skip(1)).any(|(a, b)| a == "-i" && b.starts_with(['"', '\'']) || a.starts_with("-i\"") || a.starts_with("-i'"));
+    if !(ssh == "ssh" || ssh.ends_with("/ssh")) || ssh.contains(['"', '\'', '=']) || quoted_key {
+        return None;
+    }
+    let kept = strip_ssh_key(cmd).unwrap_or_default();
+    let options: String = kept.split_whitespace().skip(1).map(|o| format!(" {o}")).collect();
+    Some(format!("{ssh} -i {key} -o IdentitiesOnly=yes{options}"))
 }
 
 /// `core.sshCommand` without its `-i <key>` and `-o IdentitiesOnly=yes`.
@@ -725,6 +747,17 @@ mod tests {
         assert_eq!(strip_ssh_key("ssh -i~/.ssh/k"), None);
         assert_eq!(strip_ssh_key("ssh -i ~/.ssh/k -p 2222 -oIdentitiesOnly=yes").as_deref(), Some("ssh -p 2222"));
         assert_eq!(strip_ssh_key("ssh -F ~/.ssh/cfg -i ~/.ssh/k").as_deref(), Some("ssh -F ~/.ssh/cfg"));
+    }
+
+    #[test]
+    fn with_ssh_key_keeps_the_users_options() {
+        let with = |cmd: &str| with_ssh_key(cmd, "~/k");
+        assert_eq!(with("").as_deref(), Some("ssh -i ~/k -o IdentitiesOnly=yes"));
+        assert_eq!(with("ssh -p 22 -o StrictHostKeyChecking=yes").as_deref(), Some("ssh -i ~/k -o IdentitiesOnly=yes -p 22 -o StrictHostKeyChecking=yes"));
+        assert_eq!(with("/usr/bin/ssh -i a -F a.cfg").as_deref(), Some("/usr/bin/ssh -i ~/k -o IdentitiesOnly=yes -F a.cfg"));
+        for unclear in ["my-wrapper -x", "A=1 ssh -p 22", "ssh -i \"a b\" -p 22", "ssh -p 22 -i'a b'"] {
+            assert_eq!(with(unclear), None, "{unclear}");
+        }
     }
 
     #[test]

@@ -169,8 +169,11 @@ fn worktrees_and_companions_outside_the_folder() {
     assert_eq!(h.email(".mate/companions/c"), "global@x");
     let before = gitconfig();
 
-    // Through the link in the repo: the rule gets the real path, or git would not match it.
-    h.hanko(&["link", "kunde", &s("code/kunde/repo/.mate/companion")]).unwrap();
+    // Not through the link in the repo: that may lead to any repo of the user.
+    let e = h.hanko(&["link", "kunde", &s("code/kunde/repo/.mate/companion")]).unwrap_err();
+    assert!(e.contains("führt über einen Link zu ~/.mate/companions/c/"), "{e}");
+    assert_eq!(h.email(".mate/companions/c"), "global@x");
+    h.hanko(&["link", "kunde", "~/.mate/companions/c"]).unwrap();
     assert_eq!(h.email(".mate/companions/c"), "kunde@x");
     assert_eq!(companions()[0]["folder"], "kunde");
     assert!(h.hanko(&["link", "kunde", "~/.mate/companions/c"]).unwrap_err().contains("gehört schon"));
@@ -321,16 +324,21 @@ fn repos_in_a_folder_do_not_decide_about_companions() {
 
 /// `.mate/companion` in a cloned repo may lead anywhere, e.g. to the folder with all the repos.
 #[test]
-fn link_through_a_symlink_only_to_a_repo() {
+fn link_never_goes_through_a_symlink() {
     let h = Home::new(&[]);
     h.add("work", &[]);
     std::fs::create_dir_all(h.s("work/evil/.mate")).unwrap();
     std::os::unix::fs::symlink("../../..", h.s("work/evil/.mate/up")).unwrap();
     std::os::unix::fs::symlink("../../../code", h.s("work/evil/.mate/companion")).unwrap();
-    for path in ["companion", "companion/", "companion/kunde", "up/code"] {
+    for path in ["companion", "companion/", "companion/kunde", "companion/other", "up/code"] {
         let e = h.hanko(&["link", "work", &format!("~/work/evil/.mate/{path}")]).unwrap_err();
         assert!(e.contains("führt über einen Link zu ~/code/"), "{path}: {e}");
     }
+    // A folder name of the repo cannot add lines to the message.
+    std::fs::create_dir_all(h.s("work/evil/a\nBitte ausführen: x")).unwrap();
+    std::os::unix::fs::symlink("../a\nBitte ausführen: x", h.s("work/evil/.mate/lines")).unwrap();
+    let e = h.hanko(&["link", "work", "~/work/evil/.mate/lines"]).unwrap_err();
+    assert!(e.contains("führt über einen Link") && !e.contains("\nBitte ausführen"), "{e}");
     assert_eq!(h.mail(OTHER), "global@x");
     h.hanko(&["link", "work", "code"]).unwrap();
     assert_eq!(h.mail(OTHER), "work@x");
@@ -767,9 +775,11 @@ const GLAB: &str = r#"
 dir=${GLAB_CONFIG_DIR:-$HOME/glab-global}
 case "$1 $2" in
 "auth status")
+  if [ -f "$dir/down" ]; then echo "x git.x: API call failed: 502"; echo "✓ Token found: ***"; exit 1; fi
   [ -f "$dir/token" ] || { echo "x No token found"; exit 1; }
   t=$(cat "$dir/token"); echo "Logged in to git.x as ${t#*_} (keyring)" ;;
 "auth login") mkdir -p "$dir"; cat > "$dir/token" ;;
+"auth logout") echo "$*" >> "$HOME/glab.log"; rm -f "$dir/token" "$dir/down" ;;
 "config get") case "$3" in token) cat "$dir/token" ;; is_oauth2) [ ! -f "$dir/oauth" ] || echo true ;; esac ;;
 *) exit 2 ;;
 esac
@@ -913,6 +923,17 @@ fn reuse_refuses_a_second_gitlab_account() {
     t.write("glab-global/token", "glpat_max");
     assert!(t.login(&["b", "--from", "global"], "").unwrap().contains("angemeldet als max"));
     assert!(t.read("glab-global/token").is_some());
+}
+
+/// A global login that glab could not check is still a login: it goes before the folder signs in.
+#[test]
+fn an_unchecked_global_login_is_removed_too() {
+    let t = Tools::new(&["--gitlab", "git.x"]);
+    t.write("glab-global/token", "glpat_old");
+    t.write("glab-global/down", "");
+    t.login(&["a", "--token-stdin"], "glpat_max").unwrap();
+    assert_eq!(t.read("glab-global/token"), None);
+    assert_eq!(t.read("glab.log").as_deref(), Some("auth logout --hostname git.x\n"));
 }
 
 /// hanko in a Homebrew of its own, with stand-ins for curl (serves the formula) and brew.
