@@ -21,6 +21,7 @@ hanko link work ~/.mate/companions/x    # give another folder the same identity 
 hanko global set --name "Mara Lind" --email mara@example.org
 hanko shell install                     # glab/gh per folder in the terminal
 hanko app                               # open the app
+hanko upgrade                           # install the newest version
 ```
 
 ## Overview
@@ -31,7 +32,9 @@ Shows all folders with identity, SSH key and sign-in, followed by the identity t
 
 | Option | |
 |---|---|
-| `--offline` | Skip asking glab/gh for the sign-in status (faster) |
+| `--offline` | Skip asking glab/gh for the sign-in status and skip the look for a new version (faster) |
+
+If a newer hanko is available, the last line says so. See [Updates](../../more/security/#updates) for what hanko asks and how to turn it off.
 
 ```txt title="One folder in the overview"
   ● work    ~/code/work/
@@ -168,6 +171,16 @@ Shows your default identity and any global glab/gh sign-ins.
 Makes glab and gh in your terminal use the sign-in of the current folder. `install` creates wrappers and links in `~/.local/bin`, and
 `remove` deletes them. `status` checks in real shells whether they are found. `install --shell-files` also adds a `PATH` line to the
 startup files of zsh and bash. See [glab and gh per folder](../../concepts/glab-gh/).
+
+### `hanko upgrade` (`update`)
+
+Installs the newest version with Homebrew (`brew update`, then `brew upgrade` for hanko only) and renews the glab/gh wrappers if you use
+them. If the app is open, close it and open it again afterwards. If you did not install hanko with Homebrew, the command changes nothing and
+shows the release page.
+
+| Option | |
+|---|---|
+| `--check` | Only look whether there is a newer version |
 
 ### `hanko uninstall`
 

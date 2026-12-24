@@ -1,9 +1,9 @@
 //! Folders elsewhere on disk with the identity and login of a hanko folder: linked by the user
 //! ([`Hanko::link`]), or by hanko itself for mate companions ([`Hanko::sync_companions`]).
 //!
-//! hanko assigns a companion only if it is in the user's own mate list and exactly one folder's
-//! repos mostly use the companion's git server. Anything a cloned repo brings along (such as a
-//! `.mate/companion` link) only shapes the suggestion the user confirms.
+//! hanko assigns a companion only if it is in the user's own mate list and exactly one folder is
+//! set up for the companion's git server. What lies in the folders (remotes, `.mate/companion`
+//! links) may come from a stranger and only shapes the suggestion the user confirms.
 
 use crate::hanko::{Hanko, ProfileView, SaveResult};
 use crate::profiles::Profile;
@@ -36,9 +36,10 @@ pub struct Companion {
     pub linked_from: Vec<String>,
     /// The folder that applies in the companion today, if any.
     pub folder: Option<String>,
-    /// The folder whose repos mostly use the same server; of several, the only one linking to it.
+    /// The folder set up for the same server, or if there is none, whose repos mostly use it; of
+    /// several, the only one linking to it.
     pub suggested: Option<String>,
-    /// Only one folder fits by its server; inactive ones count only if no active one fits.
+    /// Only one folder is set up for its server; inactive ones count only if no active one fits.
     /// hanko assigns nothing by itself otherwise.
     pub clear: bool,
     /// Listed in the user's own `~/.mate/config.yaml`.
@@ -132,7 +133,7 @@ fn git_dir_of(dir: &Path) -> Option<PathBuf> {
     if git.is_dir() {
         return fs::canonicalize(git).ok();
     }
-    let text = fs::read_to_string(git).ok()?;
+    let text = fsutil::read_untrusted(&git)?;
     fs::canonicalize(dir.join(text.strip_prefix("gitdir:")?.trim())).ok()
 }
 
@@ -144,7 +145,29 @@ fn own_git_dir(dir: &Path) -> Option<PathBuf> {
 }
 
 fn server_of(repo: &Path) -> Option<String> {
-    server_in(&fs::read_to_string(own_git_dir(repo)?.join("config")).ok()?)
+    server_in(&fsutil::read_untrusted(&own_git_dir(repo)?.join("config"))?)
+}
+
+/// `server` is the one a folder is set up for, or the name it uses for SSH.
+fn is_server_of(p: &Profile, server: &str) -> bool {
+    p.forge_host.as_deref().is_some_and(|h| server == h || ["ssh.", "altssh."].iter().any(|s| server.strip_prefix(s) == Some(h)))
+}
+
+/// The folders set up for the companion's server. Only the user's own settings count, not the
+/// repos in the folders: an unpacked archive could bring any number of those.
+fn set_up_for(views: &[ProfileView], companion: &Path) -> Vec<String> {
+    let Some(server) = server_of(companion) else { return vec![] };
+    views.iter().filter(|v| is_server_of(&v.profile, &server)).map(|v| v.profile.name.clone()).collect()
+}
+
+/// The first symlink on the way to `path` that is not the system's (`/tmp`, `/var`) or part of `home`.
+fn symlink_in(path: &Path, home: &Path) -> Option<PathBuf> {
+    // By components: with a trailing `/` the system would follow the last link.
+    let abs: PathBuf = std::path::absolute(path).ok()?.components().collect();
+    let trusted: Vec<&Path> = home.ancestors().collect();
+    let mut on_the_way: Vec<&Path> = abs.ancestors().filter(|a| a.components().count() > 2 && !trusted.contains(a)).collect();
+    on_the_way.reverse();
+    on_the_way.into_iter().find(|a| fs::symlink_metadata(a).is_ok_and(|m| m.is_symlink())).map(Path::to_path_buf)
 }
 
 /// Calls `visit` for `dir` and up to `depth` levels below. Follows no links and leaves out
@@ -256,13 +279,19 @@ impl Hanko {
             found.entry(r.clone()).or_default();
         }
         let list = found.into_iter().map(|(real, linked_from)| {
-            let mut fits = survey.fits(&real);
             let active = |n: &String| views.iter().any(|v| v.applied && v.profile.name == *n);
-            if fits.iter().any(active) {
-                fits.retain(active);
-            }
+            let prefer_active = |mut names: Vec<String>| {
+                if names.iter().any(active) {
+                    names.retain(active);
+                }
+                names
+            };
+            let mut fits = prefer_active(set_up_for(&views, &real));
             let clear = fits.len() == 1;
-            if !clear {
+            if fits.is_empty() {
+                fits = prefer_active(survey.fits(&real));
+            }
+            if fits.len() != 1 {
                 fits.retain(|n| linked_from.contains(n));
             }
             let path = self.stored_dir(&real);
@@ -308,8 +337,8 @@ impl Hanko {
     }
 
     /// Brings the companions in mate's own list to their folders. Assigns what has no folder,
-    /// no rule of the user's own, was not taken out with `unlink` and fits exactly one active
-    /// folder; inactive ones do not count. When the active folders have changed, checks its earlier
+    /// no rule of the user's own, was not taken out with `unlink` and is on the server that exactly
+    /// one active folder is set up for; inactive ones do not count. When the active folders have changed, checks its earlier
     /// assignments again, so the order in which folders are set up does not matter. Never touches the
     /// user's own links. One failure does not stop the others.
     pub fn sync_companions(&self) -> Result<CompanionSync, String> {
@@ -321,7 +350,7 @@ impl Hanko {
         }
         let views = self.profiles()?;
         let active: Vec<ProfileView> = views.iter().filter(|v| v.applied).cloned().collect();
-        let mut folders: Vec<String> = active.iter().map(|v| format!("{} {}", v.profile.id, v.profile.directory)).collect();
+        let mut folders: Vec<String> = active.iter().map(|v| format!("{} {} {}", v.profile.id, v.profile.directory, v.profile.forge_host.as_deref().unwrap_or(""))).collect();
         folders.sort();
         let auto: Vec<(&String, &ProfileView)> = state.auto.iter().filter_map(|d| Some((d, views.iter().find(|v| v.profile.linked.contains(d))?))).collect();
 
@@ -341,14 +370,12 @@ impl Hanko {
             return Ok(report);
         }
 
-        // Repos in an inactive folder count for the active one around it, as they do for git.
-        let survey = self.survey(&active);
         let folder = |name: &str| active.iter().find(|v| v.profile.name == name);
         let mut plan: Vec<(&ProfileView, PathBuf)> = vec![];
         let mut checked = true;
         for (dir, now) in auto.iter().filter(|_| recheck) {
             let Some(real) = self.normalize_dir(Path::new(dir)).filter(|r| r.exists()) else { continue };
-            let fits = survey.fits(&real);
+            let fits = set_up_for(&active, &real);
             let target = match &fits[..] {
                 [] => continue,
                 [one] if *one == now.profile.name => continue,
@@ -365,7 +392,7 @@ impl Hanko {
             }
         }
         for real in open {
-            if let [one] = &survey.fits(real)[..]
+            if let [one] = &set_up_for(&active, real)[..]
                 && let Some(v) = folder(one)
             {
                 match self.has_own_rule(real) {
@@ -445,6 +472,18 @@ impl Hanko {
         let real = self.normalize_dir(path).filter(|p| p.is_dir()).ok_or_else(|| format!("Kein Ordner: {}", path.display()))?;
         if self.normalize_dir(&self.home).is_some_and(|h| h.starts_with(&real)) {
             return Err(format!("{} enthält dein ganzes Home-Verzeichnis", real.display()));
+        }
+        // The link may have come with a cloned repo and lead anywhere, e.g. to all of `~/code`.
+        let typed = paths::expand_tilde_with(&path.to_string_lossy(), &self.home)?;
+        if let Some(link) = symlink_in(&typed, &self.home)
+            && own_git_dir(&real).is_none()
+        {
+            return Err(format!(
+                "{} führt über einen Link zu {}\nDort liegt kein eigenes Git-Repo, und der Link kann aus einem fremden Repo stammen ({}). Wenn du diesen Ordner meinst, gib ihn direkt an.",
+                path.display(),
+                self.stored_dir(&real),
+                link.display()
+            ));
         }
         // A rule for it would never match: git goes by the main repo's folder.
         if real.join(".git").exists() && own_git_dir(&real).is_none() {
@@ -548,6 +587,25 @@ mod tests {
         assert_eq!(server_in(&fork).as_deref(), Some("mine"));
         assert_eq!(server_in(&remote("gitlab", "a")).as_deref(), Some("a"));
         assert_eq!(server_in(&(remote("x", "a") + &remote("y", "b"))), None);
+    }
+
+    /// An unpacked repo cannot make hanko wait forever or fill the memory.
+    #[test]
+    fn reads_only_small_regular_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = tmp.path().join(".git/config");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        let ok = "[remote \"origin\"]\n\turl = git@x.de:a/b\n";
+        fs::write(&config, ok).unwrap();
+        assert_eq!(server_of(tmp.path()).as_deref(), Some("x.de"));
+        fs::write(&config, format!("{ok}#{}", "x".repeat(1 << 20))).unwrap();
+        assert_eq!(server_of(tmp.path()), None);
+        fs::remove_file(&config).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", &config).unwrap();
+        assert_eq!(server_of(tmp.path()), None);
+        fs::remove_dir_all(tmp.path().join(".git")).unwrap();
+        assert!(std::process::Command::new("/usr/bin/mkfifo").arg(tmp.path().join(".git")).status().unwrap().success());
+        assert_eq!(server_of(tmp.path()), None);
     }
 
     /// Bare repo plus worktrees is a repo of its own; worktrees and forged `.git` files are not.

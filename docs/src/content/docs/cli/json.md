@@ -37,7 +37,8 @@ hanko status --offline --json | jq '.folders[].folder.name, .global.email'
 ```sh
 # ~/.zshrc
 setopt PROMPT_SUBST
-hanko_prompt() { hanko which --json 2>/dev/null | jq -r '.email // empty'; }
+# The e-mail may come from a repo's own settings: `%` must not be read as a prompt code.
+hanko_prompt() { hanko which --json 2>/dev/null | jq -r '.email // empty | gsub("%"; "%%")'; }
 RPROMPT='%F{208}$(hanko_prompt)%f'
 ```
 

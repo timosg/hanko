@@ -8,7 +8,7 @@ use crate::cliscope::{self, CliScope};
 use crate::forge::{self, Cfg, Forge};
 use crate::gitconfig::{Conflict, GitConfigPaths};
 use crate::profiles::{self, Profile, ProfileStore};
-use crate::{checks, fsutil, gh, native, paths, proc, ssh, uninstall};
+use crate::{checks, fsutil, gh, keychain, native, paths, proc, ssh, uninstall};
 use serde::Serialize;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -266,7 +266,7 @@ impl Hanko {
             None => None,
         };
         let (saved, previous) = s.upsert(profile, &g.home)?;
-        if let (Some(prev), Some(snapshot)) = (previous.as_ref().filter(|_| was_applied), snapshot) {
+        if let (Some(prev), Some(snapshot)) = (previous.as_ref().filter(|_| was_applied), &snapshot) {
             let result = g.conflicts().and_then(|known| self.apply_profile(&g, &saved, Some(prev), &known, &mut None)).and_then(|_| {
                 if prev.include_path() != saved.include_path() { g.remove_managed_file(prev) } else { Ok(()) }
             });
@@ -282,9 +282,16 @@ impl Hanko {
         }
         let mut warning = None;
         // Another server or forge: the old folder login no longer applies.
+        // The keychain entry of a GitHub token does not say which server it is for, so the
+        // folder must not move to another one while the old token may still be there.
         if let Some(prev) = previous.as_ref().filter(|prev| prev.forge.is_some() && (prev.forge, &prev.forge_host) != (saved.forge, &saved.forge_host)) {
             let others: Vec<Profile> = s.load()?.into_iter().filter(|o| o.id != prev.id).collect();
             if let Err(e) = scope.folder_purge(prev, &others) {
+                if prev.forge == Some(Forge::Github) && !matches!(keychain::exists(&prev.id), Ok(false)) {
+                    let restored = snapshot.as_ref().map_or(Ok(()), |s| s.restore()).and(s.upsert(prev.clone(), &g.home).map(drop));
+                    let state = restored.map_or_else(|r| format!("Zurücksetzen fehlgeschlagen: {r}"), |()| "Der Ordner bleibt beim bisherigen Server.".into());
+                    return Err(format!("Das bisherige GitHub-Token ließ sich nicht löschen\nEs würde sonst an den neuen Server gehen. {state}{}{e}", forge::DETAILS));
+                }
                 warning = Some(logout_warning(prev, &e));
             }
         }
@@ -325,7 +332,26 @@ impl Hanko {
     /// Writes the folder's identity file and its `includeIf` rule ("Aktivieren").
     pub fn apply(&self, profile_id: &str) -> Result<ApplyResult, String> {
         let g = self.git();
-        self.locked(|| self.apply_profile(&g, &self.store.get(profile_id)?, None, &g.conflicts()?, &mut None))
+        self.locked(|| {
+            let old = self.store.get(profile_id)?;
+            let checked = checked(&old, &g.home)?;
+            if checked == old {
+                return self.apply_profile(&g, &old, None, &g.conflicts()?, &mut None);
+            }
+            // Not in the form hanko writes, so not written by hanko: store what gets applied,
+            // or the folder would not count as active. Rules in the old form go away with it.
+            let before = self.store.load()?;
+            let (new, _) = self.store.upsert(checked, &g.home)?;
+            let result = self
+                .scope
+                .write_map(&self.store.load()?)
+                .and_then(|()| self.apply_profile(&g, &new, Some(&old), &g.conflicts()?, &mut None));
+            if result.is_err() {
+                // The next try has to know the old form again.
+                let _ = self.store.save_all(&before).and_then(|()| self.scope.write_map(&before));
+            }
+            result
+        })
     }
 
     /// Writes the identity file and puts the profile into the block, replacing
@@ -335,9 +361,9 @@ impl Hanko {
     /// `file_backup` gets the backup of an adopted identity file as soon as it exists,
     /// so a caller can put the file back even if a later step fails.
     fn apply_profile(&self, g: &GitConfigPaths, p: &Profile, prev: Option<&Profile>, known: &[Conflict], file_backup: &mut Option<PathBuf>) -> Result<ApplyResult, String> {
-        // profiles.json may have been edited or copied from elsewhere, and the key path ends up
-        // in `core.sshCommand`, which git runs through a shell. So check again before writing.
-        profiles::normalize(p.clone(), &g.home).map_err(|e| format!("„{}“ in profiles.json ist ungültig: {e}", p.name))?;
+        // Only the checked copy is used from here on: normalising drops what stands before a `..`,
+        // so a raw path can hold more than the check has seen.
+        let p = &checked(p, &g.home)?;
         let mut entries = g.block_entries()?;
         let stale = prev.map(Profile::entries).unwrap_or_default();
         entries.retain(|e| !p.directories().any(|d| *d == e.0) && !stale.contains(e));
@@ -404,6 +430,8 @@ impl Hanko {
     pub(crate) fn git_run(&self, path: &Path, args: &[&str]) -> Result<proc::Output, String> {
         let git = paths::resolve_bin("git")?;
         let dir = paths::expand_tilde_with(&path.to_string_lossy(), &self.home)?;
+        // git is started elsewhere (see `proc::run_env`).
+        let dir = std::path::absolute(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let dir = dir.to_string_lossy();
         // `GIT_DIR` (set in hooks) would name another repo than `path`.
         let env = [("HOME", Some(self.home.clone().into_os_string())), ("GIT_DIR", None), ("GIT_WORK_TREE", None)];
@@ -692,6 +720,12 @@ impl Snapshot {
     }
 }
 
+/// profiles.json may have been edited or copied from elsewhere, and the key path ends up in
+/// `core.sshCommand`, which git runs through a shell. So a folder is checked again before writing.
+fn checked(p: &Profile, home: &Path) -> Result<Profile, String> {
+    profiles::normalize(p.clone(), home).map_err(|e| format!("„{}“ in profiles.json ist ungültig: {e}", proc::one_line(&p.name)))
+}
+
 /// Warning for a folder login that could not be removed.
 fn logout_warning(p: &Profile, e: &str) -> String {
     let cli = p.forge.map_or("CLI", |f| f.cli());
@@ -874,6 +908,15 @@ mod tests {
         h.store.save_all(&[p]).unwrap();
         assert!(h.apply("abc").unwrap_err().contains("SSH-Key"));
         assert!(!tmp.path().join(".gitconfig-work").exists() && !tmp.path().join(".gitconfig").exists());
+
+        // `$(…)/..` vanishes when the path is checked, so it must not be written either.
+        let p = Profile { id: "abc".into(), ssh_key_path: Some("~/.ssh/$(id>pwn)/../k".into()), ..draft("work", "~/code/x\"]\n[core]/../work") };
+        h.store.save_all(&[p]).unwrap();
+        h.apply("abc").unwrap();
+        let written = [".gitconfig-work", ".gitconfig"].map(|f| fs::read_to_string(tmp.path().join(f)).unwrap());
+        assert!(written[0].contains("ssh -i ~/.ssh/k ") && !written.concat().contains("pwn") && !written.concat().contains("x\""), "{written:?}");
+        let view = &h.profiles().unwrap()[0];
+        assert!(view.applied && view.profile.directory == "~/code/work/", "{view:?}");
     }
 
     #[test]

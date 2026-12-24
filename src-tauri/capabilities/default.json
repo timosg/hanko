@@ -34,6 +34,7 @@
     "allow-wrapper-remove",
     "allow-uninstall-plan",
     "allow-uninstall-all",
+    "allow-update-hint",
     "allow-quit-app",
     "allow-pick-folder"
   ]

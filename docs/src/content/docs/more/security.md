@@ -50,6 +50,14 @@ hanko includes the published host keys for github.com and gitlab.com.
   `object-src`, `base-uri`, `form-action` and `frame-ancestors` are set to `'none'`.
 - The app loads no external content.
 
+## Updates
+
+To tell you about a new version, hanko reads its public Homebrew formula from `raw.githubusercontent.com`, at most once a day. This happens
+only when you run `hanko` or `hanko status` in a terminal, or open the app. Scripts, `--json` and `--offline` never trigger it. The request
+contains nothing about you, your folders or your version, but GitHub sees your IP address, as with any request.
+
+hanko never installs anything by itself. To turn the look off, set `HANKO_NO_UPDATE_CHECK=1`. `hanko upgrade` still asks.
+
 ## Files
 
 - hanko writes files atomically and under a lock, so the terminal and the app never write at the same time.

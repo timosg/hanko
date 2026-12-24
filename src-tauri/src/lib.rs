@@ -4,7 +4,7 @@
 use hanko_core::companions::CompanionSync;
 use hanko_core::forge::{self, Forge};
 use hanko_core::instance::Instance;
-use hanko_core::{checks, cliscope, native, paths, profiles::Profile, reuse, ssh, uninstall, AdoptResult, ApplyResult, DeleteResult, FolderLogin, Hanko, ProfileView, SaveResult};
+use hanko_core::{checks, cliscope, native, paths, profiles::Profile, reuse, ssh, uninstall, update, AdoptResult, ApplyResult, DeleteResult, FolderLogin, Hanko, ProfileView, SaveResult};
 use tauri::Manager;
 
 /// Runs blocking work (processes, file IO) off the main thread, with the app's [`Hanko`].
@@ -94,6 +94,12 @@ async fn pick_folder(app: tauri::AppHandle, start: Option<String>) -> Result<Opt
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// A newer hanko, if there is one. Asks at most once a day (see `update::hint`).
+#[tauri::command]
+async fn update_hint(app: tauri::AppHandle) -> Result<Option<update::Update>, String> {
+    blocking(app, |h| Ok(update::hint(&h.data_dir))).await
 }
 
 /// Closes the window (after removing everything).
@@ -260,6 +266,7 @@ pub fn run() -> Result<(), String> {
             wrapper_remove,
             uninstall_plan,
             uninstall_all,
+            update_hint,
             quit_app,
             pick_folder,
         ])

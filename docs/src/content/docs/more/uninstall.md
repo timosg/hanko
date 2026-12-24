@@ -24,7 +24,7 @@ Close the app before you run the command. If it is still open, the command stops
 5. Finally, `~/Library/Application Support/io.github.timosg.hanko/` is deleted.
 
 hanko deletes that data folder only if it clearly belongs to hanko: it is not a symlink, not `$HOME` or a folder above it, and contains
-only hanko's own entries (`profiles.json`, `folders.tsv`, `companions.json`, `known_hosts`, `.lock`, `app.lock`, `app.sock`, `bin/`,
+only hanko's own entries (`profiles.json`, `folders.tsv`, `companions.json`, `update.json`, `known_hosts`, `.lock`, `app.lock`, `app.sock`, `bin/`,
 `cli/`). Otherwise hanko stops before changing anything, for example if `HANKO_DATA_DIR` is set incorrectly.
 
 ## What stays

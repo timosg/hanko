@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, errorText, type AuthStatus, type ForgeAccounts, type GitOverview, type ProfileView, type WrapperStatus } from "@/api";
+import { api, errorText, type AuthStatus, type ForgeAccounts, type GitOverview, type ProfileView, type Update, type WrapperStatus } from "@/api";
 import type { DotState } from "@/components/status-dot";
 
 /** Per folder: its glab/gh login, `"error"` if the check failed. Missing = still checking. */
@@ -21,6 +21,7 @@ export function useAppData() {
   const [auth, setAuth] = useState<FolderAuth>({});
   const [globals, setGlobals] = useState<ForgeAccounts[] | null>(null);
   const [wrapper, setWrapper] = useState<WrapperStatus | null>(null);
+  const [update, setUpdate] = useState<Update | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   // Only the newest check per folder may write its result.
   const authRun = useRef<Record<string, number>>({});
@@ -137,6 +138,8 @@ export function useAppData() {
   useEffect(() => {
     reloadAll();
     syncCompanions();
+    // Only a hint: without an answer there is none.
+    api.updateHint().then(setUpdate, () => {});
   }, [reloadAll, syncCompanions]);
 
   const updateAuth = useCallback((profileId: string, s: AuthStatus) => {
@@ -159,6 +162,7 @@ export function useAppData() {
     globalHosts,
     wrapper,
     setWrapper,
+    update,
     refreshing,
     reloadAll,
     reloadProfiles,

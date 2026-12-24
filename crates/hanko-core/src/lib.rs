@@ -18,6 +18,7 @@ pub mod profiles;
 pub mod reuse;
 pub mod ssh;
 pub mod uninstall;
+pub mod update;
 
 mod hanko;
 

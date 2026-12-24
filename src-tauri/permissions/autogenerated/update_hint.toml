@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-hint"
+description = "Enables the update_hint command without any pre-configured scope."
+commands.allow = ["update_hint"]
+
+[[permission]]
+identifier = "deny-update-hint"
+description = "Denies the update_hint command without any pre-configured scope."
+commands.deny = ["update_hint"]

@@ -31,13 +31,15 @@ This section matters only if you use mate. A mate companion is a Git repo of its
 outside your folders. hanko assigns it to a folder **automatically** as soon as the match is clear. Identity, SSH key and glab/gh sign-in
 then come from that folder, also in the companion's worktrees.
 
-- The **Git server** decides: a companion belongs to the folder whose repos are mostly on the same server (`origin`).
+- The **Git server** decides: a companion belongs to the folder that is set up for the server in its `origin` (`--gitlab` or `--github`,
+  "Server" in the app). Which repos lie in the folder does not count, because an unpacked archive could bring any number of them. For a
+  companion on a server no folder is set up for, `hanko link` only makes a suggestion.
 - If **exactly one** active folder matches, hanko assigns the companion. If several match, such as two folders with GitHub repos, you
   decide: `hanko link` shows the command. Folders that are not active yet do not count.
 - hanko assigns only companions from mate's own list (`~/.mate/config.yaml`). A `.mate/companion` link inside a repo may come from someone
   else's repo, so it affects only the suggestion.
 - If you have a rule of your own for the companion, it stays, even if it only sets the SSH key or is in `~/.config/git/config`.
-- When you add or remove an active folder, hanko checks its own assignments again. If a companion then matches several folders, it goes back
+- When you add, change or remove an active folder, hanko checks its own assignments again. If a companion then matches several folders, it goes back
   to your default identity and hanko tells you. Anything you assigned yourself with `hanko link` stays.
 
 This happens when you open `hanko app`, run `hanko` (the overview, without `--json`), or set up or change a folder. hanko therefore
@@ -49,4 +51,5 @@ hanko link work ~/.mate/companions/shop-companion  # assign one yourself
 hanko unlink ~/.mate/companions/shop-companion     # take it out; hanko will not assign it again
 ```
 
-`hanko link <folder> <path>` works with any folder, not just companions. hanko looks for repos up to three levels deep in your folders.
+`hanko link <folder> <path>` works with any folder, not just companions. If `<path>` leads through a symlink, there must be a Git repo at
+the other end; otherwise hanko shows where the link goes and asks for that path. hanko looks for repos up to three levels deep in your folders.

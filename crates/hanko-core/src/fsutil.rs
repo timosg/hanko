@@ -14,6 +14,19 @@ pub fn resolve_target(path: &Path) -> PathBuf {
     }
 }
 
+/// A small text file a stranger may have put there (e.g. in an unpacked repo). `None` for anything
+/// that could block or never end, such as a pipe or a link to `/dev/zero`, and above 1 MB.
+pub fn read_untrusted(path: &Path) -> Option<String> {
+    use std::io::Read;
+    const MAX: u64 = 1 << 20;
+    if !fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX) {
+        return None;
+    }
+    let mut s = String::new();
+    fs::File::open(path).ok()?.take(MAX).read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
 /// Writes via temp file + rename in the same directory. Keeps the existing
 /// file's permissions, defaults to 0644 for new files.
 pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), String> {

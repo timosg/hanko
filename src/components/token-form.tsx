@@ -75,6 +75,8 @@ export function TokenForm(props: {
   note?: ReactNode;
   onLoggedIn: (s: AuthStatus) => void;
   onCancel?: () => void;
+  /** A login is running. It cannot be stopped, so nothing else may start or close the form. */
+  onBusyChange?: (busy: boolean) => void;
   autoFocus?: boolean;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -90,6 +92,7 @@ export function TokenForm(props: {
     input.value = "";
     if (!token.trim()) return toast.error("Bitte ein Token einfügen");
     setBusy(true);
+    props.onBusyChange?.(true);
     setError(null);
     try {
       const res = await api.authLogin(props.profileId, token);
@@ -99,6 +102,7 @@ export function TokenForm(props: {
       setError(parseError(errorText(err), "Anmeldung fehlgeschlagen"));
     } finally {
       setBusy(false);
+      props.onBusyChange?.(false);
     }
   };
 
@@ -110,7 +114,7 @@ export function TokenForm(props: {
           {busy && <Spinner />} Anmelden
         </Button>
         {props.onCancel && (
-          <Button type="button" size="sm" variant="ghost" onClick={props.onCancel}>
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={props.onCancel}>
             Abbrechen
           </Button>
         )}

@@ -21,7 +21,8 @@ pub fn home_dir() -> Result<PathBuf, String> {
 /// `~/Library/Application Support/io.github.timosg.hanko`. `HANKO_DATA_DIR` overrides it (tests).
 pub fn data_dir() -> Result<PathBuf, String> {
     if let Some(dir) = std::env::var_os("HANKO_DATA_DIR").filter(|d| !d.is_empty()) {
-        return Ok(PathBuf::from(dir));
+        // External tools run in another folder (see `proc::run_env`).
+        return std::path::absolute(&dir).map_err(|e| format!("HANKO_DATA_DIR: {e}"));
     }
     Ok(home_dir()?.join("Library/Application Support").join(APP_ID))
 }

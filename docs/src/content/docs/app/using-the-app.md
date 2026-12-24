@@ -9,6 +9,8 @@ sidebar:
 
 The app is currently in German, so this page shows its labels with a translation.
 
+If a newer hanko is available, a note at the top says so. Run `hanko upgrade` in the terminal, then open the app again.
+
 ## One row per folder
 
 **Git** on the left shows name, email and SSH key. **CLI** on the right shows the glab/gh sign-in. If something is missing, fix it right
@@ -18,7 +20,8 @@ in the row, for example with **Anmelden** (Sign in).
 
 Click a folder to see everything about it:
 
-- **Status**, with actions to activate the folder, create a key, copy the public key, sign in and run the checks.
+- **Status**, with actions to activate the folder, create a key, copy the public key, sign in, switch the
+  glab/gh account and run the checks.
 - **Einstellungen** (Settings): name, email, folder, key, GitLab or GitHub. In an active folder, changes apply as soon as you save.
 - **Technische Details** (Technical details), collapsed: the exact rule and the identity file.
 

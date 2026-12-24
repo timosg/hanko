@@ -226,6 +226,7 @@ pub fn check_token(forge: Forge, host: &str, token: &str) -> Result<String, Stri
     // redirect to another host and take the custom token header along; a proxy or
     // `--insecure` there would decide where the token goes. HTTPS only, no redirects.
     // The host may be mistyped or hostile, so its answer is capped (a user record is a few KB).
+    // curl before 8.4 ignores that if the size is not announced; then `proc` stops it.
     let out = proc::run(
         &curl,
         &["-q", "--proto", "=https", "--max-redirs", "0", "-sS", "--max-time", "20", "--max-filesize", "1048576", "-H", "@-", "-H", "Accept: application/json", "-w", "\n%header{x-oauth-scopes}\n%{http_code}", &url],
@@ -288,14 +289,17 @@ pub fn open_token_page(forge: Forge, host: &str) -> Result<(), String> {
 /// Overwrites a secret with zeros. Volatile, because the compiler may drop plain writes to
 /// memory that is freed right afterwards.
 pub fn wipe(s: &mut String) {
-    // SAFETY: zero bytes are valid UTF-8, and `b` is a valid, exclusive reference.
-    unsafe {
-        for b in s.as_bytes_mut() {
-            std::ptr::write_volatile(b, 0);
-        }
+    // SAFETY: zero bytes are valid UTF-8.
+    wipe_bytes(unsafe { s.as_bytes_mut() });
+    s.clear();
+}
+
+pub fn wipe_bytes(bytes: &mut [u8]) {
+    for b in bytes {
+        // SAFETY: `b` is a valid, exclusive reference.
+        unsafe { std::ptr::write_volatile(b, 0) };
     }
     std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
-    s.clear();
 }
 
 pub fn redact(text: &str, token: &str) -> String {

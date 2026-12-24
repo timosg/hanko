@@ -77,7 +77,7 @@ fn check_email(p: &Profile, repo: Option<&Path>) -> Check {
                     label,
                     level: Level::Fail,
                     // The repo may set it itself, so it can hold anything, terminal escapes included.
-                    message: format!("Git liefert {}, erwartet {}. Git-Config angewendet?", proc::strip_ansi(email).replace('\n', " "), p.git_user_email),
+                    message: format!("Git liefert {}, erwartet {}. Git-Config angewendet?", proc::one_line(email), p.git_user_email),
                 }
             }
         }
@@ -152,6 +152,7 @@ fn check_ssh(p: &Profile, pinned: Option<&Path>) -> Check {
     });
     match result {
         Ok(out) => {
+            // The server writes most of this. Only single lines of it get into the report.
             let text = out.combined();
             let welcome = text.lines().find(|l| l.contains(forge.ssh_success_marker())).map(str::trim);
             match welcome {
@@ -162,7 +163,7 @@ fn check_ssh(p: &Profile, pinned: Option<&Path>) -> Check {
                     id: "ssh",
                     label,
                     level: Level::Fail,
-                    message: if text.is_empty() { format!("ssh beendet mit {:?}", out.code) } else { text },
+                    message: if text.is_empty() { format!("ssh beendet mit {:?}", out.code) } else { format!("ssh meldet: {}", proc::one_line(&text)) },
                 },
             }
         }

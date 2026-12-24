@@ -29,6 +29,7 @@ const COMMANDS: &[&str] = &[
     "wrapper_remove",
     "uninstall_plan",
     "uninstall_all",
+    "update_hint",
     "quit_app",
     "pick_folder",
 ];

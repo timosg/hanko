@@ -105,7 +105,7 @@ pub fn status_all(cfg: &Cfg) -> Result<Vec<AuthStatus>, String> {
         return Err("gh auth status: Zeitüberschreitung".into());
     }
     if out.stdout.trim().is_empty() {
-        return Err(format!("gh auth status ist fehlgeschlagen:\n{}", out.combined()));
+        return Err(format!("gh auth status ist fehlgeschlagen\ngh meldet: {}", proc::one_line(&out.combined())));
     }
     parse_all(&out.stdout)
 }
@@ -129,7 +129,7 @@ pub fn status_as(cfg: &Cfg, host: &str, token: Option<&str>) -> Result<AuthStatu
     }
     // gh prints JSON on stdout even when an account is in an error state.
     if out.stdout.trim().is_empty() {
-        return Err(format!("gh auth status ist fehlgeschlagen:\n{}", out.combined()));
+        return Err(format!("gh auth status ist fehlgeschlagen\ngh meldet: {}", proc::one_line(&out.combined())));
     }
     parse_status(host, &out.stdout)
 }
@@ -256,7 +256,7 @@ pub fn logout(cfg: &Cfg, host: &str, user: &str, revoke: bool) -> Result<(), Str
         out = run(plain)?;
     }
     if !out.success() {
-        return Err(format!("gh auth logout ist fehlgeschlagen:\n{}", out.combined()));
+        return Err(format!("gh auth logout ist fehlgeschlagen\ngh meldet: {}", proc::one_line(&out.combined())));
     }
     Ok(())
 }

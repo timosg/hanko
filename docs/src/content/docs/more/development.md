@@ -58,6 +58,8 @@ no release.
 
 ### Update the Homebrew tap
 
+hanko looks for new versions in the tap, not in the releases. Users see a release only once its formula is there.
+
 Without further setup, copy `hanko.rb` from the release to `Formula/` in `timosg/homebrew-tap`. To have the workflow do this, set up a
 deploy key once:
 

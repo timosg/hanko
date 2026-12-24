@@ -50,6 +50,20 @@ hanko login work
 2. The token goes into the keychain: through glab for GitLab, in an entry of the folder's own for GitHub.
 3. hanko removes any **global** sign-in for the same server, because it would apply everywhere.
 
+## Switch accounts
+
+To use another account in a folder that is already signed in, sign in again. You don't have to sign out first:
+
+```sh
+hanko login work                             # with a new token
+hanko login work --from shop                 # with the account of the folder "shop"
+```
+
+In the app, open the folder and click **Konto wechseln** (Switch account). This changes only the `glab` or `gh` account. Name, email and
+SSH key stay as they are; change those with `hanko edit`.
+
+On GitLab, all folders on the same server share one account. Sign out of the other folders on that server first, otherwise hanko refuses.
+
 ## Reuse a sign-in
 
 A folder can use a sign-in you already have, from another folder or from glab/gh's global configuration:
@@ -61,7 +75,8 @@ hanko login shop --from global:mara-work     # one of several global gh accounts
 hanko add ~/code/shop --email you@shop.example --ssh-key ~/.ssh/id_ed25519_work --login-from work
 ```
 
-In the app, **Neuer Ordner** (New folder) lists them in step 4. hanko checks the token with the server as usual. The original sign-in
+In the app, **Neuer Ordner** (New folder) lists them in step 4, and an existing folder lists those on its server when you sign in or
+switch accounts. hanko checks the token with the server as usual. The original sign-in
 stays, including a global one.
 
 :::caution[Remove the original with hanko]
@@ -102,10 +117,14 @@ shows "(GH_TOKEN)" as the source.
 
 :::caution[GitHub Enterprise Server]
 gh sends `GH_ENTERPRISE_TOKEN` to any server outside GitHub's cloud. The wrapper therefore stops if an argument or `GH_REPO` names a
-different server, as in `gh pr view https://other.example/…`. Links in text are allowed (such as `--body`, `--title` and `--notes`, also as
+different server, as in `gh pr view https://other.example/…`, or if a link uses `http://` or another port. Links in text are allowed (such as `--body`, `--title` and `--notes`, also as
 `-b`, `-t` and `-n`). If Git asks for another server's password through `gh auth git-credential`, it gets no answer. The wrapper does not
 detect servers hidden in gh aliases or extensions.
 :::
+
+A folder's sign-in counts only for its own server. If an argument names another one and gh still has a sign-in for it in the keychain, gh
+would use that account. The wrapper stops instead and says how to remove the sign-in, depending on whether it is the global one, an older
+one of another folder, or belongs to nothing hanko knows.
 
 ## GitLab: shared keychain entries
 

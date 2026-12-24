@@ -10,6 +10,7 @@ import { api, errorText, forgeInfo, type AuthStatus, type Forge, type ProfileVie
 import { StatusDot, type DotState } from "@/components/status-dot";
 import { Muted } from "@/components/section";
 import { PassphraseHint } from "@/components/passphrase-hint";
+import { Choice, LoginChoices, loginKey, LoginsLoading } from "@/components/login-choices";
 import { loginToast, TokenHelp, TokenInput } from "@/components/token-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,8 +33,6 @@ const nameFromDir = (dir: string) =>
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^[^a-z0-9]+/, "")
     .slice(0, 64);
-
-const loginKey = (l: ReusableLogin) => [l.forge, l.host, l.source.profileId ?? "global", l.user].join(" ");
 
 export function NewFolder(props: { defaultName?: string | null; globalKey?: string | null; profiles: ProfileView[]; onCreated: () => void; onAuth: (profileId: string, s: AuthStatus) => void; onOpen: (p: ProfileView) => void; onClose: () => void }) {
   const [dir, setDir] = useState("~/Documents/code/");
@@ -306,26 +305,9 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
                   </div>
                   {forge !== "none" && (
                     <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-3">
-                      {logins === null && (
-                        <p role="status" className="flex items-center gap-2 text-[0.85rem] text-muted-foreground">
-                          <Spinner className="size-3.5" /> Suche vorhandene Anmeldungen…
-                        </p>
-                      )}
+                      {logins === null && <LoginsLoading />}
                       {forgeLogins.length > 0 && (
-                        <div role="radiogroup" aria-label="Anmeldung" className="flex flex-col gap-1.5">
-                          {forgeLogins.map((l) => (
-                            <Choice key={loginKey(l)} checked={reused === l} onSelect={() => setReuse(loginKey(l))} title={`${l.user} auf ${l.host}`} disabled={l.expires}>
-                              {l.expires
-                                ? `Nicht übernehmbar: ${forgeInfo[l.forge].cli} erneuert diese Browser-Anmeldung laufend. Nimm ein eigenes Token.`
-                                : l.folder
-                                  ? `Anmeldung von „${l.folder}“ mitnutzen`
-                                  : "Globale Anmeldung mitnutzen. Sie bleibt bestehen."}
-                            </Choice>
-                          ))}
-                          <Choice checked={!reused} onSelect={() => setReuse("")} title="Neues Token">
-                            Für ein anderes Konto oder mit eigenen Rechten.
-                          </Choice>
-                        </div>
+                        <LoginChoices logins={forgeLogins} selected={reused} onSelect={(l) => setReuse(l ? loginKey(l) : "")} />
                       )}
                       {!reused && (
                         <>
@@ -442,37 +424,5 @@ function Field(props: { label: string; hint?: string; children: ReactNode }) {
       </label>
       {props.hint && <span className="text-[0.77rem] text-muted-foreground/80">{props.hint}</span>}
     </div>
-  );
-}
-
-function Choice(props: { checked: boolean; onSelect: () => void; title: string; badge?: string; disabled?: boolean; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={props.checked}
-      disabled={props.disabled}
-      onClick={props.onSelect}
-      className={cn(
-        "flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50",
-        props.checked ? "border-foreground/40 bg-muted/60" : "hover:bg-muted/40",
-      )}
-    >
-      <span
-        className={cn(
-          "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors",
-          props.checked && "border-foreground bg-foreground",
-        )}
-      >
-        {props.checked && <span className="size-1.5 rounded-full bg-background" />}
-      </span>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex items-center gap-2 text-xs font-medium">
-          {props.title}
-          {props.badge && <span className="rounded bg-emerald-500/12 px-1.5 py-px text-[0.77rem] font-normal text-emerald-700 dark:text-emerald-400">{props.badge}</span>}
-        </span>
-        <span className="text-[0.85rem] [overflow-wrap:anywhere] text-muted-foreground">{props.children}</span>
-      </span>
-    </button>
   );
 }

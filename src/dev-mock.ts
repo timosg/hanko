@@ -234,6 +234,8 @@ export function installDevMock() {
           keptSshKeys: ["~/.ssh/id_ed25519_github", "~/.ssh/id_ed25519_firma"],
         };
       }
+      case "update_hint":
+        return { current: "0.2.0", latest: "0.3.0", available: true, homebrew: true, url: "https://github.com/timosg/hanko/releases/tag/v0.3.0" };
       case "quit_app":
         return null;
       case "wrapper_status":

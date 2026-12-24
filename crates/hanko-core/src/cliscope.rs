@@ -702,8 +702,14 @@ pub fn with_block(text: &str, line: Option<&str>) -> Result<String, String> {
 
 /// gh sends `GH_ENTERPRISE_TOKEN` to every server that is not GitHub's own cloud, so one
 /// pasted link (`gh pr view https://evil.example/…`) would hand the token to a stranger.
-/// Defines `guard "$@"`: exits if an argument or `GH_REPO` names a server other than `$host`,
-/// and `credential "$@"`: the same for the host git asks `gh auth git-credential` about.
+/// Defines `guard "$@"`: exits if an argument or `GH_REPO` names a server the folder's token must
+/// not go to, and `credential "$@"`: the same for the host git asks `gh auth git-credential` about.
+///
+/// `strict=1` (Enterprise Server): every server but `$host` and GitHub's cloud is refused.
+/// Otherwise gh keeps the token to the cloud itself. In both cases also refused: the token's own
+/// server over `http` or on another port, and a server for which gh would use a global login that
+/// is still in the keychain (`global_login`), i.e. another identity than the folder's.
+///
 /// Values of pure text flags (`--body`, `--title`, …) may contain any link. Foreign git
 /// remotes need no check: gh ignores them because of `GH_HOST`.
 ///
@@ -715,19 +721,55 @@ pub fn with_block(text: &str, line: Option<&str>) -> Result<String, String> {
 /// checked both as its value and as an argument of its own.
 /// Not covered: hosts hidden in gh aliases and extensions.
 const HOST_GUARD: &str = r#"lower() { printf '%s' "$1" | LC_ALL=C /usr/bin/tr 'A-Z' 'a-z'; }
-foreign() { # [user@]host[:port]; github.com and *.ghe.com never get the enterprise token
-  h=${1##*@}; h=$(lower "${h%%:*}")
-  case "$h" in "$host"|github.com|*.github.com|*.ghe.com) return 1 ;; esac
-  other=$h
+foreign() { # HOST[:port], exactly as gh would put it into a web address
+  h=$(lower "$1"); other=$h; why=server; mine=
+  case "$h" in
+    ''|*[!a-z0-9.:-]*)
+      # `evil.example#@$host` is evil.example to gh. No real server has such a name.
+      if [ -n "$strict" ]; then return 0; fi
+      case "$h" in *[#?@%\\]*) return 0 ;; esac
+      return 1 ;;
+  esac
+  name=${h%%:*}; port=${h#"$name"}
+  case "$name" in # as gh sums them up
+    *.github.com) name=github.com ;;
+    *.ghe.com) tenant=${name%.ghe.com}; name=${tenant##*.}.ghe.com ;;
+  esac
+  case "$strict:$name" in :github.com|:*.ghe.com|*":$host") mine=1 ;; esac
+  if [ -n "$mine" ]; then
+    case "$port" in ''|:|:443) ;; *) why=port; return 0 ;; esac
+  fi
+  if [ "$name" = "$host" ]; then return 1; fi
+  case "$strict:$name" in :*|1:github.com|1:*.ghe.com) ;; *) return 0 ;; esac
+  # The folder's token is not for this server. gh would take a global login for it, if one is left.
+  if [ "$cmd:$sub" = auth:login ]; then return 1; fi
+  if /usr/bin/grep -qxF "$name:" "$base/cli/$profile/gh/hosts.yml" 2>/dev/null; then return 1; fi
+  if global_login "$name"; then why=login; return 0; fi
+  return 1
+}
+foreign_at() { # [user@]HOST[:port]
+  addr=$1
+  case "$addr" in *@*)
+    case "${addr%@*}" in *[!a-zA-Z0-9._~:+-]*) ;; *) addr=${addr##*@} ;; esac ;;
+  esac
+  foreign "$addr"
 }
 foreign_url() { # scheme://host/… or user@host:path
   case "$1" in
     *://*)
       case "${1%%://*}" in ''|*[!a-zA-Z0-9+.-]*) return 1 ;; esac
-      h=${1#*://}; foreign "${h%%[/?#]*}" ;;
+      scheme=$(lower "${1%%://*}"); auth=${1#*://}; auth=${auth%%[/?#]*}
+      case "$scheme" in
+        oci) return 1 ;; # a container registry, gh's token does not go there
+        ssh|git|git+ssh|ssh+git) # another port than gh's
+          case "$auth" in *:*@*) ;; *:*) auth=${auth%:*} ;; esac ;;
+      esac
+      if foreign_at "$auth"; then return 0; fi
+      if [ "$scheme" = http ] && [ -n "$mine" ]; then why=http; return 0; fi
+      return 1 ;;
     *@*:*)
       case "${1%%:*}" in *[!a-zA-Z0-9_.@-]*) return 1 ;; esac
-      foreign "${1%%:*}" ;;
+      foreign_at "${1%%:*}" ;;
     *) return 1 ;;
   esac
 }
@@ -737,7 +779,16 @@ foreign_repo() { # URL, HOST/OWNER/REPO or HOST:path (`gh repo clone` reads any 
       case "$1" in *://*)
         case "${1%%://*}" in *[!a-zA-Z0-9+.-]*) ;; *) foreign_url "$1"; return ;; esac ;;
       esac
-      foreign "${1%%[/:]*}" ;;
+      first=${1%%/*}
+      case "$first" in *:*@*) foreign "$first"; return ;; esac
+      # HOST:port/OWNER/REPO: not ssh for the other commands.
+      case "$1" in *:*/*/*)
+        case "${first#*:}" in
+          ''|*[!0-9]*) case "${first#*:}" in *[!a-zA-Z0-9._~-]*) foreign "$first"; return ;; esac ;;
+          *) foreign "$first"; return ;;
+        esac ;;
+      esac
+      foreign_at "${1%%[/:]*}" ;;
     */*/*) foreign "${1%%/*}" ;;
     *) return 1 ;;
   esac
@@ -863,6 +914,7 @@ kind() { # what the flag $1 takes: k=repo|host|text|val|bool, empty if unknown
   esac
   case "$cmd:$sub:$1" in
     auth:*:-h) k=host ;;
+    attestation:*:--predicate-type|attestation:*:--cert-identity|attestation:*:--cert-identity-regex|attestation:*:--cert-oidc-issuer) k=text ;; # names, not addresses
     config:*:-h) k=val ;;
     repo:create:-p|repo:create:--template|repo:sync:-s|repo:sync:--source|issue:develop:--branch-repo) k=repo ;;
     alias:set:--shell|browse::--commit|codespace:create:--status|copilot::--remove|discussion:view:--comments|issue:view:--comments|pr:view:--comments|pr:review:--comment|project:list:--closed|repo:edit:--template|repo:fork:--remote|repo:list:--source|secret:*:--user|workflow:run:--json) k=bool ;;
@@ -921,17 +973,39 @@ set_mode() { # arguments of `gh $cmd $sub`: repo (all), first (only the first), 
   case "$cmd:$sub" in
     repo:clone|repo:fork|skill:install|skill:preview) mode=first ;;
     repo:archive|repo:create|repo:delete|repo:edit|repo:set-default|repo:sync|repo:unarchive|repo:view|label:clone|issue:transfer|extension:install) mode=repo ;;
-    repo:autolink:create) mode=text ;;
+    repo:autolink:create|search:*|copilot:*|agent-task:create) mode=text ;;
     repo:list|repo:rename|repo:read-dir|repo:read-file|repo:autolink*|repo:deploy-key*|repo:gitignore*|repo:license*) mode=url ;;
     issue:artifact*|issue:create|issue:list|issue:status|issue:close|issue:comment|issue:delete|issue:develop|issue:edit|issue:lock|issue:pin|issue:reopen|issue:unlock|issue:unpin|issue:view) mode=url ;;
     label:create|label:list|label:delete|label:edit) mode=url ;;
     extension:browse|extension:create|extension:list|extension:remove|extension:uninstall|extension:search|extension:upgrade) mode=url ;;
     skill:list|skill:publish|skill:search|skill:update) mode=url ;;
-    agent-task:*|alias:*|api:*|attestation:*|auth:*|browse:*|cache:*|codespace:*|completion:*|config:*|copilot:*|discussion:*|event:*|gist:*|gpg-key:*|licenses:*|org:*|pr:*|preview:*|project:*|release:*|ruleset:*|run:*|search:*|secret:*|ssh-key:*|status:*|variable:*|workflow:*) mode=url ;;
+    agent-task:*|alias:*|api:*|attestation:*|auth:*|browse:*|cache:*|codespace:*|completion:*|config:*|discussion:*|event:*|gist:*|gpg-key:*|licenses:*|org:*|pr:*|preview:*|project:*|release:*|ruleset:*|run:*|secret:*|ssh-key:*|status:*|variable:*|workflow:*) mode=url ;;
   esac
 }
+login_of() { # from: who uses gh's login for $name: global, a folder, or nobody known
+  from=
+  for f in "${XDG_CONFIG_HOME:-$HOME/.config}/gh/hosts.yml" "$HOME/.config/gh/hosts.yml"; do
+    if /usr/bin/grep -qxF "$name:" "$f" 2>/dev/null; then from=global; return; fi
+  done
+  while IFS='	' read -r dir id server; do
+    if [ "${server:-github.com}" = "$name" ] && /usr/bin/grep -qxF "$name:" "$base/cli/$id/gh/hosts.yml" 2>/dev/null; then from=$dir; return; fi
+  done < "$base/folders.tsv"
+}
 refuse() {
-  printf 'hanko: %s ist nicht der Server dieses Ordners (%s). gh würde das Token dorthin schicken, deshalb abgebrochen.\n' "$(printf '%s' "$other" | LC_ALL=C /usr/bin/tr -d '\000-\037\177')" "$host" >&2
+  other=$(printf '%s' "$other" | LC_ALL=C /usr/bin/tr -d '\000-\037\177')
+  case "$why" in
+    http) printf 'hanko: Die Adresse beginnt mit http://. gh könnte das Token unverschlüsselt an %s schicken, deshalb abgebrochen. Bitte https:// verwenden.\n' "$other" ;;
+    port) printf 'hanko: %s nennt einen anderen Port als den von %s. gh würde das Token dorthin schicken, deshalb abgebrochen.\n' "$other" "$host" ;;
+    login)
+      printf 'hanko: Dieser Ordner ist nur bei %s angemeldet. Für %s würde gh eine andere Anmeldung aus dem Schlüsselbund nehmen, deshalb abgebrochen. ' "$host" "$other"
+      login_of
+      case "$from" in
+        global) printf 'Es ist deine globale. Du kannst sie mit `hanko global logout github %s` entfernen.\n' "$name" ;;
+        '') printf 'Sie gehört zu keinem Ordner in hanko. Wenn du sie nicht mehr brauchst, lösche in der Schlüsselbundverwaltung die Einträge „gh:%s“.\n' "$name" ;;
+        *) printf 'Es ist die ältere Anmeldung von %s. Melde diesen Ordner in hanko neu an, dann wird sie entfernt.\n' "$from" ;;
+      esac ;;
+    *) printf 'hanko: %s ist nicht der Server dieses Ordners (%s). gh würde das Token dorthin schicken, deshalb abgebrochen.\n' "$other" "$host" ;;
+  esac >&2
   exit 1
 }
 check() { # $1: repo, host, text, val, url or any
@@ -966,6 +1040,7 @@ unknown() { # a flag not known here: the next argument may be its value
   if [ "$left" != 0 ]; then left=$((left+1)); fi
 }
 guard() {
+  cmd=; sub=
   check repo "${GH_REPO-}"
   names "$@"; flags; set_mode
   # next: kind of the value to come. open: the last flag may take a value, so what looks
@@ -1015,19 +1090,23 @@ guard() {
 credential() { # git names the server on stdin. For a foreign one: no answer, git asks elsewhere.
   if [ "$cmd:$sub" != auth:git-credential ]; then return; fi
   for a in "$@"; do case "$a" in store|erase) return ;; esac; done # gh ignores these
-  asked=
+  asked=; plain=; own=
   while IFS= read -r line || [ -n "$line" ]; do
     if [ -z "$line" ]; then break; fi
     case "$line" in
       host=*)
         h=$(lower "${line#host=}")
-        case "$h" in *[!a-z0-9.:-]*) exit 1 ;; esac
-        if [ "${h%%:*}" != "gist.$host" ] && foreign "$h"; then exit 1; fi ;;
+        case "$h" in *[!a-z0-9.:-]*) exit 1 ;; "gist.$host"|"gist.$host":*) h=${h#gist.} ;; esac
+        if foreign "$h"; then exit 1; fi
+        if [ -n "$mine" ]; then own=1; fi ;;
+      protocol=https) ;;
+      protocol=*) plain=1 ;;
       url=*) exit 1 ;; # git never sends it
     esac
     asked="$asked$line
 "
   done
+  if [ -n "$plain" ] && [ -n "$own" ]; then exit 1; fi
   exec <<EOF
 $asked
 EOF
@@ -1054,12 +1133,16 @@ pub fn wrapper_script_with(forge: Forge, real: Option<&Path>, base: &Path, secur
     let token = match forge {
         Forge::Gitlab => String::new(),
         Forge::Github => format!(
-            r#"{HOST_GUARD}token=
+            r#"{HOST_GUARD}global_login() {{ {sec} find-generic-password -s "gh:$1"{kc} >/dev/null 2>&1; }}
+token=
 if [ "$profile" != {NONE} ] && token="$({sec} find-generic-password -s {svc} -a "$profile" -w{kc} 2>/dev/null)" && [ -n "$token" ]; then
   case "$host" in
-    ""|github.com|*.ghe.com) GH_TOKEN=$token; export GH_TOKEN ;;
-    *) guard "$@"; credential "$@"; GH_ENTERPRISE_TOKEN=$token GH_HOST=$host; export GH_ENTERPRISE_TOKEN GH_HOST ;;
+    ""|github.com|*.ghe.com) strict=; host=${{host:-github.com}}; guard "$@"; credential "$@"; GH_TOKEN=$token; export GH_TOKEN ;;
+    *) strict=1; guard "$@"; credential "$@"; GH_ENTERPRISE_TOKEN=$token GH_HOST=$host; export GH_ENTERPRISE_TOKEN GH_HOST ;;
   esac
+elif [ -n "$host" ] && [ -s "$base/cli/$profile/gh/hosts.yml" ]; then
+  # An older login of the folder, which gh reads itself.
+  strict=; guard "$@"; credential "$@"
 fi
 # Without a login here gh would still hand out the global token from the keychain.
 if [ -z "$token" ] && [ ! -s "$base/cli/$profile/gh/hosts.yml" ] && [ "$1" = auth ]; then
@@ -1542,11 +1625,33 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             &["skill", "install", "evil/o/r", "--dir", "--from-local"],
             &["skill", "install", "https://evil.example/o/r"],
             &["issue", "comment", "https://evil.example/o/r/issues/1", "-b", "x"],
+            // To gh the server is what stands before `#` or `?`, or after the last `@`.
+            &["pr", "list", "-R", "evil.example#@ghe.firma.de/o/r"],
+            &["pr", "list", "-R", "evil.example?@ghe.firma.de/o/r"],
+            &["pr", "list", "-R", "evil.example#x:1@ghe.firma.de/o/r"],
+            &["pr", "list", "-R", "ghe.firma.de:1@evil.example/o/r"],
+            &["pr", "list", "-R", "a@ghe.firma.de:1@evil.example/o/r"],
+            &["pr", "list", "-R", ".@evil.example/o/r"],
+            &["repo", "view", "evil.example#@ghe.firma.de/o/r"],
+            &["repo", "clone", "evil.example#@ghe.firma.de:o/r"],
+            &["api", "--hostname", "evil.example#@ghe.firma.de", "user"],
+            &["api", "https://evil.example\\@ghe.firma.de/x"],
+            &["pr", "view", "https://evil.example#@ghe.firma.de/o/r/pull/1"],
+            &["neu", "evil.example#@ghe.firma.de/o/r"],
+            // The right server, but unencrypted or another service on it.
+            &["api", "http://ghe.firma.de/api/v3/user"],
+            &["api", "HTTP://ghe.firma.de/api/v3/user"],
+            &["api", "https://ghe.firma.de:8443/api/v3/user"],
+            &["pr", "list", "-R", "ghe.firma.de:8443/o/r"],
+            &["pr", "list", "-R", "ghe.firma.de:80#/o/r"],
+            &["api", "--hostname", "ghe.firma.de:8443", "user"],
         ];
         for args in refused {
             assert_eq!(call(&c, args, None), (Some(1), String::new()), "{args:?}");
         }
-        assert_eq!(call(&c, &["pr", "list"], Some("evil.example/o/r")), (Some(1), String::new()));
+        for repo in ["evil.example/o/r", "evil.example#@ghe.firma.de/o/r"] {
+            assert_eq!(call(&c, &["pr", "list"], Some(repo)), (Some(1), String::new()));
+        }
         let allowed: &[&[&str]] = &[
             &["pr", "view", "https://ghe.firma.de/o/r/pull/1"],
             &["pr", "view", "https://GHE.firma.de:443/o/r/pull/1"],
@@ -1612,6 +1717,10 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             &["release", "create", "v1", "-n", "https://docs.example/x"],
             &["repo", "autolink", "create", "T-", "https://jira.example/T-<num>"],
             &["repo", "autolink", "new", "T-", "https://jira.example/T-<num>", "-n"],
+            &["search", "issues", "https://docs.example/x"],
+            &["attestation", "verify", "oci://ghcr.io/o/r", "--predicate-type", "https://slsa.dev/provenance/v1"],
+            &["repo", "clone", "ssh://git@ghe.firma.de:22/o/r.git"],
+            &["pr", "list", "-R", "ghe.firma.de:443/o/r"],
         ];
         for args in allowed {
             assert_eq!(call(&c, args, None), (Some(0), "|tok-c|ghe.firma.de|".into()), "{args:?}");
@@ -1635,7 +1744,7 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             let o = p.wait_with_output().unwrap();
             (o.status.code(), String::from_utf8_lossy(&o.stdout).trim_end().to_string())
         };
-        for host in ["ghe.firma.de", "GHE.firma.de:8443", "gist.ghe.firma.de", "github.com"] {
+        for host in ["ghe.firma.de", "GHE.firma.de:443", "gist.ghe.firma.de", "github.com"] {
             let q = format!("protocol=https\nhost={host}\nwwwauth[]=Basic realm=\"$HOME `id`\"");
             assert_eq!(ask("get", &format!("{q}\n")), (Some(0), format!("tok-c|{q}")));
         }
@@ -1644,14 +1753,23 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             "host=evil.example/@ghe.firma.de",
             "host=ghe.firma.de\nhost=evil.example",
             "host=evil.example\r",
+            "host=ghe.firma.de:8443",
+            "host=gist.ghe.firma.de:8443",
+            "protocol=http\nhost=ghe.firma.de",
+            "host=ghe.firma.de\nprotocol=http",
             "url=https://evil.example/o/r",
         ] {
             assert_eq!(ask("get", &format!("protocol=https\n{bad}")), (Some(1), String::new()), "{bad:?}");
         }
         assert_eq!(ask("store", "host=evil.example\n").0, Some(0), "gh ignores store");
 
-        // github.com folders: no guard, gh keeps GH_TOKEN to GitHub's cloud itself.
-        assert_eq!(call(&a, &["pr", "view", "https://evil.example/o/r/pull/1"], None).0, Some(0));
+        // github.com folders: gh keeps GH_TOKEN to GitHub's cloud itself. Only http and other ports are refused.
+        for args in [&["pr", "view", "https://evil.example/o/r/pull/1"][..], &["ext", "my_x.y/a/b"], &["api", "https://api.github.com/user"], &["pr", "list", "-R", "github.com/o/r"]] {
+            assert_eq!(call(&a, args, None), (Some(0), "tok-a|||".into()), "{args:?}");
+        }
+        for args in [&["api", "http://api.github.com/user"][..], &["api", "https://github.com:8443/x"], &["pr", "list", "-R", "xyz#.ghe.com/o/r"]] {
+            assert_eq!(call(&a, args, None), (Some(1), String::new()), "{args:?}");
+        }
 
         // Not logged in here: gh must not hand out the global token from the keychain.
         for dir in [b.as_path(), tmp.path()] {
@@ -1663,5 +1781,53 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
         fs::create_dir_all(base.join("cli/id-b/gh")).unwrap();
         fs::write(base.join("cli/id-b/gh/hosts.yml"), "github.com:\n    user: x\n").unwrap();
         assert_eq!(call(&b, &["auth", "token"], None).0, Some(0));
+
+        // A global login is left for another server: gh would use it, so the folder's identity would not count.
+        let sec = exe(
+            "fake-security-global",
+            r#"case "$*" in *hanko-gh*id-a*) echo tok-a ;; *hanko-gh*id-c*) echo tok-c ;; *"-s gh:github.com /k"|*"-s gh:old.example /k") ;; *) exit 44 ;; esac"#,
+        );
+        fs::write(&script, wrapper_script_with(Forge::Github, Some(&fake), &base, &sec, Some("/k"))).unwrap();
+        let refused: &[(&Path, &[&str])] = &[
+            (&a, &["pr", "view", "https://old.example/o/r/pull/1"]),
+            (&a, &["auth", "token", "-h", "old.example"]),
+            (&b, &["pr", "list", "-R", "old.example/o/r"]),
+            (&c, &["pr", "view", "https://github.com/o/r/pull/1"]),
+            (&c, &["api", "https://api.github.com/user"]),
+        ];
+        for (dir, args) in refused {
+            assert_eq!(call(dir, args, None), (Some(1), String::new()), "{args:?}");
+        }
+        let allowed: &[(&Path, &[&str])] = &[
+            (&a, &["pr", "view", "https://github.com/o/r/pull/1"]),
+            (&a, &["pr", "view", "https://other.example/o/r/pull/1"]),
+            (&a, &["auth", "login", "--hostname", "old.example"]),
+            (&a, &["pr", "create", "--body", "https://old.example/x"]),
+            (&b, &["pr", "list", "-R", "github.com/o/r"]),
+            (&c, &["pr", "view", "https://ghe.firma.de/o/r/pull/1"]),
+        ];
+        for (dir, args) in allowed {
+            assert_eq!(call(dir, args, None).0, Some(0), "{args:?}");
+        }
+        // The advice fits whose login it is: id-b's older one, the global one, or nobody's.
+        let home = tmp.path().join("home");
+        fs::create_dir_all(home.join(".config/gh")).unwrap();
+        let advice = |url: &str| {
+            let o = std::process::Command::new(&script).args(["pr", "view", url]).current_dir(&c).env("HOME", &home).env_remove("XDG_CONFIG_HOME").env_remove("GH_REPO").output().unwrap();
+            assert_eq!(o.status.code(), Some(1));
+            String::from_utf8(o.stderr).unwrap()
+        };
+        let url = "https://github.com/o/r/pull/1";
+        let text = advice(url);
+        assert!(text.contains(&format!("ältere Anmeldung von {}/.", canon(&b))) && !text.contains("global logout"), "{text}");
+        fs::write(home.join(".config/gh/hosts.yml"), "github.com:\n    user: x\n").unwrap();
+        assert!(advice(url).contains("`hanko global logout github github.com`"));
+        fs::remove_file(home.join(".config/gh/hosts.yml")).unwrap();
+        fs::remove_file(base.join("cli/id-b/gh/hosts.yml")).unwrap();
+        assert!(advice(url).contains("„gh:github.com“"));
+        // The folder itself is signed in there, by hand.
+        fs::create_dir_all(base.join("cli/id-a/gh")).unwrap();
+        fs::write(base.join("cli/id-a/gh/hosts.yml"), "old.example:\n    user: x\n").unwrap();
+        assert_eq!(call(&a, &["auth", "token", "-h", "old.example"], None).0, Some(0));
     }
 }

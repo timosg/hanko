@@ -8,6 +8,7 @@ import { PencilIcon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api, forgeInfo, type AuthStatus, type Forge, type GitOverview, type ProfileView, type Rule } from "@/api";
 import { ConfirmButton } from "@/components/confirm-button";
+import { UpdateBanner } from "@/components/update-banner";
 import { WrapperBanner } from "@/components/wrapper-setup";
 import { RefreshButton } from "@/components/page-heading";
 import { Seal } from "@/components/seal";
@@ -68,6 +69,7 @@ export function FoldersPage(props: {
         </div>
       </header>
 
+      {props.data.update && <UpdateBanner update={props.data.update} />}
       {wrapper && !wrapperActive && <WrapperBanner status={wrapper} onChange={props.data.setWrapper} />}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

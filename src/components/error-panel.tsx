@@ -13,7 +13,9 @@ export type ParsedError = { title: string; body: string; details: string };
 
 /** First line is the title, the rest up to the details marker the explanation. */
 export function parseError(text: string, fallbackTitle = "Fehlgeschlagen"): ParsedError {
-  const [message, details = ""] = text.split(DETAILS);
+  // Only the first marker counts: what follows may quote another error with details of its own.
+  const at = text.indexOf(DETAILS);
+  const [message, details] = at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at + DETAILS.length)];
   const [first, ...rest] = message.trim().split("\n");
   return rest.length ? { title: first, body: rest.join("\n").trim(), details: details.trim() } : { title: fallbackTitle, body: first, details: details.trim() };
 }

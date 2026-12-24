@@ -5,8 +5,10 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use hanko_core::checks::Level;
 use hanko_core::forge::{self, AuthStatus, Forge};
+use hanko_core::proc::one_line;
 use hanko_core::profiles::{validate_host, Profile};
 use hanko_core::reuse::LoginSource;
+use hanko_core::update::{self, Homebrew, Update};
 use hanko_core::{Hanko, ProfileView};
 use serde_json::json;
 use std::ffi::OsString;
@@ -25,7 +27,8 @@ const AFTER: &str = "Beispiele:
   hanko login firma                        Token für glab/gh dieses Ordners eingeben
   hanko which                              Welche Identität gilt hier?
   hanko shell install                      glab/gh (und hanko) pro Ordner im Terminal
-  hanko app                                Die Oberfläche in einem Fenster öffnen";
+  hanko app                                Die Oberfläche in einem Fenster öffnen
+  hanko upgrade                            Auf die neueste Version aktualisieren";
 
 #[derive(Parser)]
 #[command(name = "hanko", version, about = ABOUT, after_help = AFTER, disable_help_subcommand = true)]
@@ -118,6 +121,13 @@ enum Cmd {
         #[command(subcommand)]
         action: Option<ShellCmd>,
     },
+    /// hanko auf die neueste Version aktualisieren (über Homebrew)
+    #[command(visible_alias = "update")]
+    Upgrade {
+        /// Nur nachsehen, nichts installieren
+        #[arg(long)]
+        check: bool,
+    },
     /// Alles rückgängig machen, was hanko geändert hat (SSH-Schlüssel und Sicherungen bleiben)
     Uninstall {
         #[arg(short, long)]
@@ -153,6 +163,9 @@ enum ShellCmd {
         shell_files: bool,
     },
     Remove,
+    /// Vorhandene Wrapper auf den Stand dieser Version bringen (nach `hanko upgrade`)
+    #[command(hide = true)]
+    Refresh,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -267,10 +280,14 @@ pub fn run(args: impl IntoIterator<Item = OsString>, window: Option<fn() -> Resu
             // May quote a server or another tool.
             let e = hanko_core::proc::strip_ansi(&e);
             // First line is the message, the rest (if any) details, as in the app's error panel.
-            let (msg, details) = e.split_once('\n').unwrap_or((&e, ""));
+            let (msg, details) = match (e.find('\n'), e.find(forge::DETAILS)) {
+                (Some(line), marker) if marker != Some(line) => (&e[..line], &e[line..]),
+                (_, Some(marker)) => (&e[..marker], &e[marker..]),
+                _ => (&e[..], ""),
+            };
             eprintln!("{} {msg}", out.paint("31;1", "Fehler:"));
             if !details.trim().is_empty() {
-                eprintln!("{}", out.paint("2", details.replace(forge::DETAILS, "\n").trim()));
+                eprintln!("{}", out.paint("2", &error_body(details)));
             }
             1
         }
@@ -392,7 +409,9 @@ fn dispatch(h: &Hanko, out: &Out, cmd: Cmd) -> Result<(), String> {
             })
         }
         Cmd::Global { action } => global(h, out, action),
+        Cmd::Shell { action: Some(ShellCmd::Refresh) } => h.refresh(),
         Cmd::Shell { action } => shell(h, out, action.unwrap_or(ShellCmd::Status)),
+        Cmd::Upgrade { check } => upgrade(h, out, check),
         Cmd::Uninstall { yes } => uninstall(h, out, yes),
         Cmd::App { .. } => unreachable!("handled in run"),
     }
@@ -460,7 +479,12 @@ fn status(h: &Hanko, out: &Out, offline: bool) -> Result<(), String> {
     let views = h.profiles()?;
     let o = h.overview()?;
     let shell = h.wrapper_status();
-    let auth = auth_of(h, &views, offline);
+    // Only for someone reading along: scripts get neither the wait nor the request.
+    let look = !out.json && !offline && std::io::stdout().is_terminal();
+    let (auth, newer) = std::thread::scope(|s| {
+        let newer = look.then(|| s.spawn(|| update::hint(&h.data_dir)));
+        (auth_of(h, &views, offline), newer.and_then(|j| j.join().ok().flatten()))
+    });
     let handmade: Vec<_> = o.rules.iter().filter(|r| r.adoptable).collect();
 
     if out.json {
@@ -528,6 +552,9 @@ fn status(h: &Hanko, out: &Out, offline: bool) -> Result<(), String> {
     if !(shell.installed && shell.shell) {
         println!("  {} {}", out.paint("1", "Terminal:"), out.paint("33", "glab/gh gelten noch global. `hanko shell install`"));
     }
+    if let Some(u) = newer {
+        println!("  {} {}", out.paint("1", "Update:"), out.paint("33", &format!("hanko {} ist da (installiert: {}). `hanko upgrade`", u.latest, u.current)));
+    }
     Ok(())
 }
 
@@ -554,12 +581,18 @@ fn which(h: &Hanko, out: &Out, path: Option<PathBuf>) -> Result<(), String> {
     // Git only knows active folders; an inactive one inside it changes nothing yet.
     let inactive = folders.first().filter(|v| !v.applied);
     let mut result = serde_json::to_value(h.identity_at(&path)?).map_err(|e| e.to_string())?;
+    // Inside a repo the values can come from its own `.git/config`, i.e. from a stranger. Cleaned
+    // for JSON too: `jq -r` in a shell prompt would turn `\u001b` back into a real escape.
+    for v in result.as_object_mut().into_iter().flat_map(|o| o.values_mut()) {
+        if let Some(s) = v.as_str() {
+            *v = json!(one_line(s));
+        }
+    }
     result["inactive"] = json!(inactive.map(|v| v.profile.name.clone()));
     out.json_or(&result, || {
-        // Inside a repo the values can come from its own `.git/config`, i.e. from a stranger.
-        let s = |k: &str| one_line(result[k].as_str().unwrap_or(""));
+        let s = |k: &str| result[k].as_str().unwrap_or("");
         println!("{} <{}>", s("name"), s("email"));
-        match s("source").as_str() {
+        match s("source") {
             "folder" => println!("{}", out.paint("2", &format!("aus hanko-Ordner „{}“", s("folder")))),
             "handmade" => println!("{}", out.paint("2", &format!("aus deiner eigenen Regel für {}", s("folder")))),
             "repo" => println!("{}", out.paint("2", "in diesem Repo selbst eingestellt (.git/config)")),
@@ -805,7 +838,7 @@ fn check(h: &Hanko, out: &Out, folder: &str) -> Result<(), String> {
             println!("   {}", out.paint("2", &format!("Test-Repo: {}", one_line(repo))));
         }
         for c in &r.checks {
-            println!("   {} {}: {}", out.dot(c.level), c.label, out.paint("2", &c.message));
+            println!("   {} {}: {}", out.dot(c.level), c.label, out.paint("2", &error_body(&c.message).replace('\n', "\n     ")));
         }
     })?;
     if r.overall == Level::Fail {
@@ -861,6 +894,7 @@ fn shell(h: &Hanko, out: &Out, action: ShellCmd) -> Result<(), String> {
             let c = h.wrapper_install(shell_files)?;
             (c.status, c.backups, c.missing)
         }
+        ShellCmd::Refresh => unreachable!("handled in dispatch"),
         ShellCmd::Remove => {
             let c = h.wrapper_remove()?;
             (c.status, c.backups, c.missing)
@@ -883,6 +917,46 @@ fn shell(h: &Hanko, out: &Out, action: ShellCmd) -> Result<(), String> {
             println!("  {}", out.paint("2", &format!("Sicherung: {b}")));
         }
     })
+}
+
+fn upgrade(h: &Hanko, out: &Out, check: bool) -> Result<(), String> {
+    let u = update::check(&h.data_dir)?;
+    let report = |upgraded: bool, text: String| {
+        #[derive(serde::Serialize)]
+        struct Report<'a> {
+            #[serde(flatten)]
+            update: &'a Update,
+            upgraded: bool,
+        }
+        out.json_or(&Report { update: &u, upgraded }, || println!("{text}"))
+    };
+    if !u.available {
+        return report(false, format!("{} hanko {} ist aktuell", out.ok(), u.current));
+    }
+    if check {
+        return report(false, format!("{} hanko {} ist da (installiert: {}). Aktualisieren mit `hanko upgrade`\n  {}", out.dot(Level::Warn), u.latest, u.current, u.url));
+    }
+    let brew = Homebrew::of_this_program().ok_or_else(|| {
+        format!(
+            "hanko {} ist da, aber dieses hanko ({}) kommt nicht von Homebrew\n\
+             Bitte so aktualisieren, wie du es installiert hast: neu bauen oder das Archiv laden von\n  {}\n\
+             Oder umsteigen: brew install timosg/tap/hanko",
+            u.latest, u.current, u.url
+        )
+    })?;
+    eprintln!("hanko {} → {}", u.current, u.latest);
+    brew.upgrade(&u.latest)?;
+    // The wrappers are written by hanko, so the new version has to bring its own.
+    // It runs in another folder, where a relative `HANKO_DATA_DIR` would mean another place.
+    let env = std::env::var_os("HANKO_DATA_DIR").filter(|d| !d.is_empty()).map(|_| ("HANKO_DATA_DIR", Some(h.data_dir.clone().into_os_string())));
+    let refreshed = hanko_core::proc::run_env(&brew.hanko(), &["shell", "refresh"], None, Duration::from_secs(30), env.as_slice());
+    if !refreshed.is_ok_and(|o| o.success()) {
+        eprintln!("{} Die Wrapper für glab und gh sind noch die alten. Erneuern mit `hanko shell install`", out.dot(Level::Warn));
+    }
+    if hanko_core::instance::lock_window(&h.data_dir).is_ok_and(|l| l.is_none()) {
+        eprintln!("{} Das offene hanko-Fenster ist noch die alte Version: bitte schließen und mit `hanko app` neu öffnen", out.dot(Level::Warn));
+    }
+    report(true, format!("{} hanko {} ist installiert", out.ok(), u.latest))
 }
 
 fn uninstall(h: &Hanko, out: &Out, yes: bool) -> Result<(), String> {
@@ -1032,15 +1106,23 @@ fn backups<'a>(out: &Out, list: impl IntoIterator<Item = &'a Option<String>>) {
     }
 }
 
-/// A value hanko did not write itself, for one line of terminal output: no escape
-/// sequences, and no line break that could pass for a line of hanko's own.
-fn one_line(s: &str) -> String {
-    hanko_core::proc::strip_ansi(s).replace('\n', " ")
+/// The rest of an error message. What follows the details marker comes from a server or another
+/// tool, so every line of it is marked: none can pass for advice from hanko.
+fn error_body(text: &str) -> String {
+    let (own, quoted) = text.split_once(forge::DETAILS).unwrap_or((text, ""));
+    let mut out = own.trim().to_string();
+    if !quoted.trim().is_empty() {
+        out.push_str("\nAntwort des Servers oder Werkzeugs:");
+        for l in quoted.trim().lines() {
+            out.push_str(&format!("\n  | {l}"));
+        }
+    }
+    out.trim().to_string()
 }
 
 fn warn(out: &Out, w: Option<&str>) {
     if let Some(w) = w {
-        println!("{} {}", out.dot(Level::Warn), w.replace('\n', "\n  "));
+        println!("{} {}", out.dot(Level::Warn), error_body(w).replace('\n', "\n  "));
     }
 }
 
@@ -1101,6 +1183,13 @@ mod tests {
     #[test]
     fn cli_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn server_text_is_marked_line_by_line() {
+        let e = format!("Erklärung{}<html>\n\nBitte ausführen: x\n", forge::DETAILS);
+        assert_eq!(error_body(&e), "Erklärung\nAntwort des Servers oder Werkzeugs:\n  | <html>\n  | \n  | Bitte ausführen: x");
+        assert_eq!(error_body("\nnur hanko\nzweite Zeile"), "nur hanko\nzweite Zeile");
     }
 
     #[test]

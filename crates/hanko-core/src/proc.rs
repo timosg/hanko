@@ -6,7 +6,15 @@
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// Most a tool may print per stream. A server decides how much ssh and curl pass on.
+const MAX_OUTPUT: usize = 4 << 20;
+/// How long to wait for the rest of the output once the tool itself has ended. A helper it
+/// started (ssh's ProxyCommand) may keep the pipe open for as long as it likes.
+const GRACE: Duration = Duration::from_secs(2);
 
 pub struct Output {
     pub code: Option<i32>,
@@ -38,6 +46,8 @@ pub fn run(bin: &Path, args: &[&str], stdin: Option<&[u8]>, timeout: Duration) -
 /// Extra environment for one call: `Some` sets a variable, `None` removes it.
 pub type Env = Vec<(&'static str, Option<std::ffi::OsString>)>;
 
+/// Runs in `/`, so paths in `args` must be absolute: glab also reads `.git/glab-cli/config.yml` of
+/// the repo it is started in, and an unpacked archive could name a server for the token there.
 pub fn run_env(
     bin: &Path,
     args: &[&str],
@@ -48,6 +58,7 @@ pub fn run_env(
     let name = bin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut cmd = Command::new(bin);
     cmd.args(args)
+        .current_dir("/")
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -84,18 +95,9 @@ pub fn run_env(
         }
     }
 
-    let mut out_pipe = child.stdout.take().expect("stdout is piped");
-    let mut err_pipe = child.stderr.take().expect("stderr is piped");
-    let out_reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = out_pipe.read_to_string(&mut s);
-        s
-    });
-    let err_reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = err_pipe.read_to_string(&mut s);
-        s
-    });
+    let out_reader = Reader::start(child.stdout.take().expect("stdout is piped"));
+    let err_reader = Reader::start(child.stderr.take().expect("stderr is piped"));
+    let too_much = || out_reader.too_much() || err_reader.too_much();
 
     let start = Instant::now();
     let mut timed_out = false;
@@ -104,6 +106,10 @@ pub fn run_env(
     let status = loop {
         match child.try_wait().map_err(|e| format!("{name}: {e}"))? {
             Some(status) => break Some(status),
+            None if too_much() => {
+                let _ = child.kill();
+                break child.wait().ok();
+            }
             None if start.elapsed() >= timeout => {
                 timed_out = true;
                 let _ = child.kill();
@@ -116,12 +122,74 @@ pub fn run_env(
         }
     };
 
-    Ok(Output {
-        code: status.and_then(|s| s.code()),
-        stdout: out_reader.join().unwrap_or_default(),
-        stderr: err_reader.join().unwrap_or_default(),
-        timed_out,
-    })
+    let deadline = Instant::now() + GRACE;
+    let (stdout, stderr) = (out_reader.finish(deadline), err_reader.finish(deadline));
+    match (stdout, stderr) {
+        (Some(stdout), Some(stderr)) => Ok(Output { code: status.and_then(|s| s.code()), stdout, stderr, timed_out }),
+        _ => Err(format!("{name}: mehr als {} MB Ausgabe, abgebrochen", MAX_OUTPUT >> 20)),
+    }
+}
+
+/// Collects one output stream in the background, up to [`MAX_OUTPUT`].
+struct Reader {
+    data: Arc<Mutex<Vec<u8>>>,
+    too_much: Arc<AtomicBool>,
+    done: mpsc::Receiver<()>,
+}
+
+impl Reader {
+    fn start(mut pipe: impl Read + Send + 'static) -> Self {
+        let (data, too_much) = (Arc::new(Mutex::new(vec![])), Arc::new(AtomicBool::new(false)));
+        let (tx, done) = mpsc::channel();
+        let (d, t) = (data.clone(), too_much.clone());
+        std::thread::spawn(move || {
+            let mut chunk = [0u8; 8192];
+            loop {
+                let n = match pipe.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                };
+                let mut d: std::sync::MutexGuard<Vec<u8>> = d.lock().unwrap_or_else(|e| e.into_inner());
+                if d.len() + n > MAX_OUTPUT {
+                    // Leaving closes the pipe, so the tool cannot go on writing.
+                    t.store(true, Ordering::Relaxed);
+                    break;
+                }
+                d.extend_from_slice(&chunk[..n]);
+            }
+            // May have held a token.
+            crate::forge::wipe_bytes(&mut chunk);
+            let _ = tx.send(());
+        });
+        Reader { data, too_much, done }
+    }
+
+    fn too_much(&self) -> bool {
+        self.too_much.load(Ordering::Relaxed)
+    }
+
+    /// What has arrived by the end of the stream or by `deadline`; `None` if it was too much.
+    fn finish(self, deadline: Instant) -> Option<String> {
+        let _ = self.done.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+        if self.too_much() {
+            return None;
+        }
+        let bytes = std::mem::take(&mut *self.data.lock().unwrap_or_else(|e| e.into_inner()));
+        // One bad byte (a server's banner in Latin-1) must not cost the rest.
+        Some(String::from_utf8(bytes).unwrap_or_else(|e| {
+            let mut bytes = e.into_bytes();
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            crate::forge::wipe_bytes(&mut bytes);
+            text
+        }))
+    }
+}
+
+/// [`strip_ansi`] on one line: no line break that could pass for a line of hanko's own.
+pub fn one_line(s: &str) -> String {
+    strip_ansi(s).replace(['\n', '\t'], " ")
 }
 
 /// Text from a server or another tool, safe to print in a terminal: no colour codes and no
@@ -150,6 +218,43 @@ pub fn strip_ansi(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sh(script: &str, timeout: Duration) -> Result<Output, String> {
+        run(Path::new("/bin/sh"), &["-c", script], None, timeout)
+    }
+
+    #[test]
+    fn runs_outside_the_current_repo() {
+        assert_eq!(sh("pwd; echo e >&2; exit 3", GRACE).map(|o| (o.stdout, o.stderr, o.code)), Ok(("/\n".into(), "e\n".into(), Some(3))));
+    }
+
+    #[test]
+    fn keeps_output_that_is_not_utf8() {
+        let out = sh(r"printf 'f\374r alle\n'; printf 'gr\374n\nHost key verification failed.\n' >&2", GRACE).unwrap();
+        assert_eq!((out.stdout.as_str(), out.stderr.as_str()), ("f\u{fffd}r alle\n", "gr\u{fffd}n\nHost key verification failed.\n"));
+    }
+
+    #[test]
+    fn stops_a_tool_that_prints_without_end() {
+        let start = Instant::now();
+        for script in ["yes", "yes >&2"] {
+            assert!(sh(script, Duration::from_secs(60)).err().unwrap().contains("mehr als 4 MB"));
+        }
+        assert!(start.elapsed() < Duration::from_secs(30));
+        let size = MAX_OUTPUT;
+        assert_eq!(sh(&format!("head -c {size} /dev/zero | tr '\\0' x"), Duration::from_secs(60)).unwrap().stdout.len(), size);
+    }
+
+    /// A helper that outlives the tool holds the pipes open: neither a timeout nor a normal end waits for it.
+    #[test]
+    fn does_not_wait_for_a_helper_with_the_pipe_open() {
+        for (script, timed_out) in [("echo a; sleep 30 & sleep 30", true), ("echo a; sleep 30 & exit 0", false)] {
+            let start = Instant::now();
+            let out = sh(script, Duration::from_secs(1)).unwrap();
+            assert_eq!((out.stdout.as_str(), out.timed_out), ("a\n", timed_out));
+            assert!(start.elapsed() < Duration::from_secs(15), "{script}");
+        }
+    }
 
     #[test]
     fn strips_every_terminal_escape() {

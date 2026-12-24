@@ -81,6 +81,7 @@ Already have your own `includeIf` rules in `~/.gitconfig`? hanko lists them and 
 | `hanko check <folder>` | Check email, SSH and sign-in |
 | `hanko global set` | Set the identity for all other folders |
 | `hanko app` | Open the app |
+| `hanko upgrade` | Install the newest version |
 | `hanko uninstall` | Undo everything |
 
 `hanko --help` lists every command, and `--json` gives machine-readable output. See the

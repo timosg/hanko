@@ -27,10 +27,11 @@ In the code, a folder you set up is called a `Profile`. That is where names such
 | `crates/hanko-core/src/companions.rs` | `hanko link`/`unlink` and the automatic assignment of mate companions |
 | `crates/hanko-core/src/instance.rs` | One window per data folder: the lock `app.lock`; a second start brings the window to the front through `app.sock` |
 | `crates/hanko-core/src/uninstall.rs` | Preview and removal for `hanko uninstall` |
+| `crates/hanko-core/src/update.rs` | Looks for a newer version (remembered in `update.json`) and upgrades through Homebrew |
 | `crates/hanko-core/src/paths.rs` | `~` expansion, finding programs (`/opt/homebrew/bin`, …) |
 | `crates/hanko-cli/src/lib.rs` | The `hanko` command (clap), with text or `--json` output |
 | `src-tauri/src/main.rs` | The `hanko` that ships: the command, with the window behind `hanko app` |
-| `src-tauri/src/lib.rs` | Tauri commands, each a call to `Hanko` (`list_profiles`, `save_profile`, `delete_profile`, `apply_git_config`, `auth_status`, `auth_login`, `auth_logout`, `run_checks`, `git_overview`, `adopt_rule`, `set_global_identity`, `global_logins`, `global_logout`, `wrapper_*`, `uninstall_*`, plus `list_ssh_keys`, `generate_ssh_key`, `copy_public_key`, `open_token_page`). For the `auth_*` commands, the folder's `forge` decides between GitLab and GitHub. |
+| `src-tauri/src/lib.rs` | Tauri commands, each a call to `Hanko` (`list_profiles`, `save_profile`, `delete_profile`, `apply_git_config`, `auth_status`, `auth_login`, `auth_logout`, `run_checks`, `git_overview`, `adopt_rule`, `set_global_identity`, `global_logins`, `global_logout`, `wrapper_*`, `uninstall_*`, `update_hint`, plus `list_ssh_keys`, `generate_ssh_key`, `copy_public_key`, `open_token_page`). For the `auth_*` commands, the folder's `forge` decides between GitLab and GitHub. |
 | `src/` | React interface: shadcn/ui (Base UI, Nova preset), Tailwind v4, Geist and Geist Mono, motion for animations |
 | `src/App.tsx` | Frame: fixed header, main screen, sheets |
 | `src/NewFolder.tsx` | Guided setup of a new folder, with progress for each step |
@@ -107,7 +108,8 @@ The test repo is the folder itself or its first subfolder with a `.git`, main re
 - After setup, hanko starts `zsh -lic`, `zsh -lc` and `bash -lc` and reports where another `gh` comes first.
 - When you sign out, hanko deletes a keychain entry only if no other configuration uses it. Otherwise only this one configuration forgets the
   server. `cliscope::release` decides that.
-- If a sign-in cannot be deleted when you remove or change a folder, hanko shows a warning.
+- If a sign-in cannot be deleted when you remove or change a folder, hanko shows a warning. A GitHub folder whose token cannot be deleted
+  keeps its server, because the keychain entry does not record which server the token is for.
 
 ## The app
 

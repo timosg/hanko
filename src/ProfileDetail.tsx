@@ -12,7 +12,7 @@ import { Muted, Section } from "@/components/section";
 import { PassphraseHint } from "@/components/passphrase-hint";
 import { Seal } from "@/components/seal";
 import { StatusDot, type DotState } from "@/components/status-dot";
-import { TokenForm } from "@/components/token-form";
+import { FolderLogin } from "@/components/folder-login";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -46,7 +46,7 @@ export function SheetHeader({ title, sub, seal, onClose, children }: { title: Re
 
 export function ProfileDetail(props: {
   profile: ProfileView;
-  /** Open with the token field showing (the card's "Anmelden"). */
+  /** Open with the login form showing (the card's "Anmelden"). */
   startLogin?: boolean;
   /** All profiles, to show which other folders share this login. */
   profiles: ProfileView[];
@@ -271,20 +271,25 @@ export function ProfileDetail(props: {
                       </Button>
                     </div>
                   ) : !status.auth ? null : status.auth.authenticated ? (
-                    <ConfirmButton
-                      title={`${cli} in „${profile.name}“ abmelden?`}
-                      description={
-                        shared.length > 0
-                          ? `Das Token bleibt im Schlüsselbund, solange ${shared.map((p) => p.name).join(", ")} auf demselben Server angemeldet ist. In diesem Ordner ist ${cli} danach nicht mehr angemeldet.`
-                          : `Das Token ${profile.forge === "github" ? "des Ordners " : ""}wird aus dem macOS-Schlüsselbund entfernt. In diesem Ordner ist ${cli} danach nicht mehr angemeldet.`
-                      }
-                      confirmLabel="Abmelden"
-                      variant="outline"
-                      disabled={busy}
-                      onConfirm={logout}
-                    >
-                      Abmelden
-                    </ConfirmButton>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => setLoggingIn(true)} disabled={busy}>
+                        Konto wechseln
+                      </Button>
+                      <ConfirmButton
+                        title={`${cli} in „${profile.name}“ abmelden?`}
+                        description={
+                          shared.length > 0
+                            ? `Das Token bleibt im Schlüsselbund, solange ${shared.map((p) => p.name).join(", ")} auf demselben Server angemeldet ist. In diesem Ordner ist ${cli} danach nicht mehr angemeldet.`
+                            : `Das Token ${profile.forge === "github" ? "des Ordners " : ""}wird aus dem macOS-Schlüsselbund entfernt. In diesem Ordner ist ${cli} danach nicht mehr angemeldet.`
+                        }
+                        confirmLabel="Abmelden"
+                        variant="outline"
+                        disabled={busy}
+                        onConfirm={logout}
+                      >
+                        Abmelden
+                      </ConfirmButton>
+                    </div>
                   ) : (
                     <Button size="sm" onClick={() => setLoggingIn(true)}>
                       Anmelden
@@ -300,8 +305,16 @@ export function ProfileDetail(props: {
                       exit={{ opacity: 0, height: 0 }}
                       className="overflow-hidden"
                     >
-                      <div className="pt-2">
-                        <TokenForm
+                      <div className="flex flex-col gap-3 pt-2">
+                        {status.auth?.authenticated && (
+                          <Muted>
+                            Wechselt nur das Konto für {cli}. Name, E-Mail und SSH-Schlüssel des Ordners bleiben.
+                            {shared.length > 0 &&
+                              ` ${cli} erlaubt pro Server nur ein Konto: Für ein anderes musst du vorher ${shared.map((p) => p.name).join(", ")} abmelden, falls dort angemeldet.`}
+                          </Muted>
+                        )}
+                        <FolderLogin
+                          currentUser={status.auth?.authenticated ? status.auth.user : null}
                           profileId={profile.id}
                           forge={profile.forge}
                           host={profile.forgeHost}

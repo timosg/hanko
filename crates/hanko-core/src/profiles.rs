@@ -98,6 +98,10 @@ pub fn validate_identity(name: &str, email: &str) -> Result<(String, String), St
         return Err("Git-Name fehlt oder enthält Steuerzeichen".into());
     }
     let e = email.trim();
+    // Read from a file that is not UTF-8 (see `proc`): would be written back broken.
+    if name.contains('\u{fffd}') || e.contains('\u{fffd}') {
+        return Err("Git-Name oder E-Mail enthält unlesbare Zeichen\nDie Git-Konfiguration ist dort nicht in UTF-8 gespeichert. Bitte neu eintragen.".into());
+    }
     let email_ok = e.contains('@')
         && !e.starts_with('@')
         && !e.ends_with('@')
@@ -306,6 +310,7 @@ mod tests {
             Profile { directory: "~/".into(), ..sample() },
             Profile { directory: "~/x\"]\n[core]".into(), ..sample() },
             Profile { git_user_name: "x\n[core]".into(), ..sample() },
+            Profile { git_user_name: "M\u{fffd}ller".into(), ..sample() },
             Profile { git_user_email: "nope".into(), ..sample() },
             Profile { ssh_key_path: Some("~/.ssh/a b".into()), ..sample() },
             Profile { ssh_key_path: Some("~/.ssh/a;rm".into()), ..sample() },

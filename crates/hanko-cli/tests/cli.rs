@@ -94,6 +94,34 @@ fn nested_folders_keep_their_identity_when_removed_or_uninstalled() {
     }
 }
 
+/// A folder path in a form hanko does not write: activating replaces its rule, also after a failed try.
+#[test]
+fn activating_a_cleaned_up_folder_leaves_no_old_rule() {
+    let h = Home::new(&[]);
+    h.hanko(&["add", "~/code/kunde", "--email", "kunde@x"]).unwrap();
+    let config = h.path().join(".gitconfig");
+    let store = h.path().join("Library/Application Support/io.github.timosg.hanko/profiles.json");
+    let read = |f: &Path| std::fs::read_to_string(f).unwrap();
+    for f in [&config, &store] {
+        let messy = read(f).replace("~/code/kunde/", "~/code/x/../kunde/");
+        assert!(messy.contains("x/../kunde"));
+        std::fs::write(f, messy).unwrap();
+    }
+    // Someone else's file where the identity goes: refused, and nothing is forgotten.
+    let identity = h.path().join(".gitconfig-kunde");
+    let own = read(&identity);
+    std::fs::write(&identity, "[user]\n").unwrap();
+    assert!(h.hanko(&["activate", "kunde"]).is_err());
+    assert!(read(&store).contains("x/../kunde"));
+    std::fs::write(&identity, own).unwrap();
+
+    h.hanko(&["activate", "kunde"]).unwrap();
+    assert!(!read(&config).contains("..") && !read(&store).contains(".."), "{}", read(&config));
+    assert_eq!(h.email(KUNDE), "kunde@x");
+    h.hanko(&["rm", "kunde", "--yes"]).unwrap();
+    assert!(!read(&config).contains("gitconfig-kunde"));
+}
+
 #[test]
 fn which_names_the_source() {
     let h = Home::new(NESTED);
@@ -234,18 +262,18 @@ fn companions_are_assigned_by_their_server() {
     // Forks count for `origin`, not for where they come from.
     h.remote("work/a", "upstream", "up");
     h.remote("work/b", "upstream", "up");
-    h.companions(&[("firma", "firma.de"), ("up", "up"), ("tie", "s1"), ("idle", "idle.de"), ("local", "firma.de")]);
+    h.companions(&[("firma", "ssh.firma.de"), ("up", "up"), ("tie", "s1"), ("idle", "idle.de"), ("local", "firma.de")]);
     h.repo("c/foreign", "firma.de");
     h.link_from("oss/c", "firma");
     h.link_from("work/a", "foreign");
     h.run("/usr/bin/git", &["-C", &h.s("c/local"), "config", "user.email", "local@x"]);
 
-    h.add("idle", &["--no-activate"]);
-    h.add("tie", &[]);
-    h.add("oss", &[]);
+    h.add("idle", &["--gitlab", "idle.de", "--no-activate"]);
+    h.add("tie", &["--gitlab", "s2"]);
+    h.add("oss", &["--gitlab", "hub"]);
     assert_eq!(h.mail("c/firma"), "global@x", "oss links to it but lives elsewhere");
     // The folder that fits arrives: its companions follow right away.
-    h.add("work", &[]);
+    h.add("work", &["--gitlab", "firma.de"]);
     let backups = std::fs::read_dir(h.path()).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(".gitconfig.bak-")).count();
     assert_eq!(h.email("c/firma"), "work@x");
     assert_eq!(["up", "tie", "idle", "foreign"].map(|c| h.mail(&format!("c/{c}"))), ["global@x"; 4]);
@@ -273,6 +301,41 @@ fn companions_are_assigned_by_their_server() {
     assert_eq!(h.mail("c/foreign"), "work@x");
 }
 
+/// An unpacked archive can bring any number of repos with any remotes. It gets no say in who a
+/// companion belongs to, neither by itself nor against the folder that is set up for the server.
+#[test]
+fn repos_in_a_folder_do_not_decide_about_companions() {
+    let h = Home::new(&[]);
+    for n in 0..4 {
+        h.repo(&format!("oss/archive/{n}"), "firma.de");
+        h.repo(&format!("work/archive/{n}"), "elsewhere");
+    }
+    h.companions(&[("x", "firma.de")]);
+    h.add("oss", &[]);
+    assert_eq!(h.mail("c/x"), "global@x");
+    let list = h.list();
+    assert_eq!((&list[0]["suggested"], &list[0]["clear"]), (&"oss".into(), &false.into()));
+    h.add("work", &["--gitlab", "firma.de"]);
+    assert_eq!(h.mail("c/x"), "work@x");
+}
+
+/// `.mate/companion` in a cloned repo may lead anywhere, e.g. to the folder with all the repos.
+#[test]
+fn link_through_a_symlink_only_to_a_repo() {
+    let h = Home::new(&[]);
+    h.add("work", &[]);
+    std::fs::create_dir_all(h.s("work/evil/.mate")).unwrap();
+    std::os::unix::fs::symlink("../../..", h.s("work/evil/.mate/up")).unwrap();
+    std::os::unix::fs::symlink("../../../code", h.s("work/evil/.mate/companion")).unwrap();
+    for path in ["companion", "companion/", "companion/kunde", "up/code"] {
+        let e = h.hanko(&["link", "work", &format!("~/work/evil/.mate/{path}")]).unwrap_err();
+        assert!(e.contains("führt über einen Link zu ~/code/"), "{path}: {e}");
+    }
+    assert_eq!(h.mail(OTHER), "global@x");
+    h.hanko(&["link", "work", "code"]).unwrap();
+    assert_eq!(h.mail(OTHER), "work@x");
+}
+
 /// Which folder was set up first does not matter, and a cloned repo's link decides nothing.
 #[test]
 fn several_folders_on_one_server_are_the_users_choice() {
@@ -282,11 +345,11 @@ fn several_folders_on_one_server_are_the_users_choice() {
         h.repo("priv/a", "hub");
         h.companions(&[("x", "hub"), ("mine", "hub")]);
         h.link_from("priv/a", "x");
-        h.add(order[0], &[]);
+        h.add(order[0], &["--gitlab", "hub"]);
         assert_eq!(h.mail("c/x"), format!("{}@x", order[0]));
         // The user's own link, even to the same folder, is not hanko's to take back.
         h.hanko(&["link", order[0], "~/c/mine"]).unwrap();
-        h.add(order[1], &[]);
+        h.add(order[1], &["--gitlab", "hub"]);
         assert_eq!((h.mail("c/x").as_str(), h.mail("c/mine")), ("global@x", format!("{}@x", order[0])), "{order:?}");
         assert_eq!(h.status(), "");
         let list = h.list();
@@ -313,7 +376,7 @@ fn companions_with_an_own_rule_are_left_alone() {
         c += &format!("[includeIf \"gitdir:{dir}\"]\n\tpath = ~/key\n");
     }
     std::fs::write(h.s(".gitconfig"), c).unwrap();
-    let out = h.run(env!("CARGO_BIN_EXE_hanko"), &["add", "~/work", "--email", "work@x", "--ssh-key", "~/.ssh/w"]);
+    let out = h.run(env!("CARGO_BIN_EXE_hanko"), &["add", "~/work", "--email", "work@x", "--gitlab", "firma.de", "--ssh-key", "~/.ssh/w"]);
     let err = String::from_utf8(out.stderr).unwrap();
     assert_eq!(h.mail("c/mail"), "own@x");
     for own in ["c/key", "c/glob"] {
@@ -335,8 +398,8 @@ fn inactive_folders_neither_block_nor_keep_a_companion() {
     h.repo("oss/a", "hub");
     h.repo("priv/a", "hub");
     h.companions(&[("x", "hub")]);
-    h.add("oss", &[]);
-    h.add("priv", &["--no-activate"]);
+    h.add("oss", &["--gitlab", "hub"]);
+    h.add("priv", &["--gitlab", "hub", "--no-activate"]);
     assert_eq!(h.mail("c/x"), "oss@x");
     h.companions(&[("x2", "hub")]);
     h.register(&["x", "x2"]);
@@ -345,17 +408,19 @@ fn inactive_folders_neither_block_nor_keep_a_companion() {
     h.hanko(&["activate", "priv"]).unwrap();
     assert_eq!((h.mail("c/x"), h.mail("c/x2")), ("global@x".into(), "global@x".into()));
 
-    // Nested, holding the repos that made the outer folder fit.
+    // Nested. Which repos lie where does not matter, only which server the folders are set up for.
     let h = Home::new(&[]);
     for (p, server) in [("work/kunde/a", "kunde.de"), ("work/kunde/b", "kunde.de"), ("work/own", "own.de")] {
         h.repo(p, server);
     }
     h.companions(&[("x", "kunde.de")]);
-    h.add("work", &[]);
+    h.add("work", &["--gitlab", "kunde.de"]);
     assert_eq!(h.mail("c/x"), "work@x");
-    h.hanko(&["add", "~/work/kunde", "--email", "kunde@x", "--no-activate"]).unwrap();
+    h.hanko(&["add", "~/work/kunde", "--email", "kunde@x", "--gitlab", "kunde.de", "--no-activate"]).unwrap();
     assert_eq!(h.mail("c/x"), "work@x");
     h.hanko(&["activate", "kunde"]).unwrap();
+    assert_eq!(h.mail("c/x"), "global@x");
+    h.hanko(&["edit", "work", "--gitlab", "own.de"]).unwrap();
     assert_eq!(h.mail("c/x"), "kunde@x");
 }
 
@@ -366,12 +431,12 @@ fn a_failed_recheck_is_repeated() {
     h.repo("oss/a", "hub");
     h.repo("priv/a", "hub");
     h.companions(&[("x", "hub")]);
-    h.add("oss", &[]);
+    h.add("oss", &["--gitlab", "hub"]);
     // Not hanko's file any more: the folder cannot be saved.
     let file = h.s(".gitconfig-oss");
     let managed = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, "[user]\n\temail = oss@x\n").unwrap();
-    h.add("priv", &[]);
+    h.add("priv", &["--gitlab", "hub"]);
     assert_eq!(h.mail("c/x"), "oss@x");
     assert!(h.status().contains("~/c/x/ nicht zugeordnet"));
     std::fs::write(&file, managed).unwrap();
@@ -393,7 +458,7 @@ fn own_rules_in_the_xdg_config_count() {
     std::fs::write(h.s(".config/git/config"), format!("[include]\n\tpath = shared\n{rules}")).unwrap();
     // What the repo sets for itself must not hide the rule.
     h.run("/usr/bin/git", &["-C", &h.s("c/local"), "config", "user.email", "local@x"]);
-    h.add("work", &[]);
+    h.add("work", &["--gitlab", "firma.de"]);
     assert_eq!((h.mail("c/mail"), h.mail("c/free")), ("own@x".into(), "work@x".into()));
     let list = h.list();
     let folder = |name: &str| &list.iter().find(|c| c["path"] == format!("~/c/{name}/")).unwrap()["folder"];
@@ -408,13 +473,15 @@ fn one_broken_companion_stops_no_other() {
         h.repo(p, server);
     }
     h.companions(&[("moves", "kunde.de")]);
-    h.add("work", &[]);
+    h.add("work", &["--gitlab", "kunde.de"]);
     assert_eq!(h.mail("c/moves"), "work@x");
+    h.hanko(&["edit", "work", "--gitlab", "own.de"]).unwrap();
+    assert_eq!(h.mail("c/moves"), "work@x", "no better folder yet");
     h.companions(&[("broken", "kunde.de")]);
     h.register(&["broken", "moves"]);
     let config = h.s("c/broken/.git/config");
     std::fs::write(&config, std::fs::read_to_string(&config).unwrap() + "[[[\n").unwrap();
-    let out = h.run(env!("CARGO_BIN_EXE_hanko"), &["add", "~/work/kunde", "--email", "kunde@x"]);
+    let out = h.run(env!("CARGO_BIN_EXE_hanko"), &["add", "~/work/kunde", "--email", "kunde@x", "--gitlab", "kunde.de"]);
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(out.status.success() && err.contains("~/c/broken/ nicht zugeordnet"), "{err}");
     assert_eq!(h.mail("c/moves"), "kunde@x");
@@ -444,14 +511,14 @@ fn taking_a_companion_out_is_final() {
     let h = Home::new(&[]);
     h.repo("work/a", "firma.de");
     h.companions(&[("a", "firma.de"), ("b", "firma.de")]);
-    h.add("work", &[]);
+    h.add("work", &["--gitlab", "firma.de"]);
     for cmd in [&["rm", "--yes", "~/c/a"][..], &["edit", "~/c/a", "--email", "no@x"], &["check", "~/c/a"]] {
         assert!(h.hanko(cmd).unwrap_err().contains("hanko unlink"), "{cmd:?}");
     }
     assert!(h.hanko(&["add", "~/c/a", "--email", "a@x"]).unwrap_err().contains("hanko unlink"));
     h.hanko(&["unlink", "~/c/a"]).unwrap();
     h.hanko(&["rm", "work", "--yes"]).unwrap();
-    h.add("work", &[]);
+    h.add("work", &["--gitlab", "firma.de"]);
     assert_eq!((h.mail("c/a"), h.mail("c/b")), ("global@x".into(), "work@x".into()));
     assert!(h.list().iter().any(|c| c["path"] == "~/c/a/" && c["optedOut"] == true));
     // Until the user says otherwise.
@@ -522,6 +589,10 @@ fn repo_values_cannot_control_the_terminal() {
     let repo = repo.to_string_lossy().into_owned();
     let which = h.run(env!("CARGO_BIN_EXE_hanko"), &["which", &repo]);
     h.hanko(&["add", &repo, "--email", "a@x"]).unwrap();
+    let json = h.which(&repo);
+    assert_eq!((json["name"].as_str(), json["email"].as_str()), (Some("a]0;x b"), Some("x]52;c;eA==@y")));
+    // A relative path still means the current folder.
+    assert_eq!(h.which(OTHER)["source"], "repo");
     let check = h.run(env!("CARGO_BIN_EXE_hanko"), &["check", "other"]);
     let (which, check) = (String::from_utf8(which.stdout).unwrap(), String::from_utf8(check.stdout).unwrap());
     assert!(which.starts_with("a]0;x b <x]52;c;eA==@y>\n") && which.contains("SSH: ~/k\n"), "{which:?}");
@@ -554,6 +625,39 @@ fn own_github_token_is_deleted_even_if_gh_fails() {
         let out = h.hanko(last_step);
         assert!(!security(&find), "{last_step:?}: {out:?}");
     }
+}
+
+/// The keychain entry does not say which server its token is for. If it cannot be deleted, the
+/// folder has to stay with its server, or the next status query would send the token to the new one.
+#[test]
+fn a_folder_with_an_undeletable_token_keeps_its_server() {
+    let h = Home::new(&[]);
+    h.hanko(&["add", "~/code", "--email", "a@x", "--github", "ghe.invalid"]).unwrap();
+    // A keychain in a folder that cannot be written: its entries can be read, but not deleted.
+    std::fs::create_dir(h.s("kc")).unwrap();
+    std::os::unix::fs::symlink(h.s("kc/k"), h.keychain()).unwrap();
+    let keychain = h.keychain().to_string_lossy().into_owned();
+    let security = |args: &[&str]| h.run("/usr/bin/security", &[args, &[keychain.as_str()]].concat()).status.success();
+    assert!(h.run("/usr/bin/security", &["create-keychain", "-p", "test", &h.s("kc/k")]).status.success());
+    let list: serde_json::Value = serde_json::from_str(&h.hanko(&["list", "--json"]).unwrap()).unwrap();
+    let id = list[0]["id"].as_str().unwrap().to_string();
+    assert!(security(&["add-generic-password", "-s", "hanko-gh", "-a", &id, "-w", "dummy"]));
+    let writable = |yes: bool| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(h.s("kc"), std::fs::Permissions::from_mode(if yes { 0o755 } else { 0o555 })).unwrap();
+    };
+    writable(false);
+    let before = std::fs::read_to_string(h.s(".gitconfig-code")).unwrap();
+    for change in [&["--github", "evil.invalid"][..], &["--no-login"]] {
+        let e = h.hanko(&[&["edit", "code", "--email", "new@x"], change].concat()).unwrap_err();
+        assert!(e.contains("bleibt beim bisherigen Server"), "{e}");
+        let list: serde_json::Value = serde_json::from_str(&h.hanko(&["list", "--json"]).unwrap()).unwrap();
+        assert_eq!((list[0]["forgeHost"].as_str(), list[0]["gitUserEmail"].as_str()), (Some("ghe.invalid"), Some("a@x")));
+        assert_eq!(std::fs::read_to_string(h.s(".gitconfig-code")).unwrap(), before);
+    }
+    writable(true);
+    h.hanko(&["edit", "code", "--github", "other.invalid"]).unwrap();
+    assert!(!security(&["find-generic-password", "-s", "hanko-gh", "-a", &id]));
 }
 
 /// This binary has no window: it has to say so instead of pretending to open one.
@@ -746,6 +850,23 @@ fn reuses_a_github_login_and_keeps_the_source() {
     assert_eq!((t.read("gh-global"), t.read("gh.log")), (Some("gho_max".into()), None));
 }
 
+/// Switching accounts needs no logout first, and a failed attempt leaves the old login alone.
+#[test]
+fn signed_in_folder_switches_accounts() {
+    let t = Tools::new(&["--github"]);
+    t.login(&["a", "--token-stdin"], "ghp_max").unwrap();
+    t.login(&["b", "--token-stdin"], "ghp_work").unwrap();
+    t.login(&["a", "--from", "global"], "").unwrap_err();
+    assert_eq!(t.stored("a").as_deref(), Some("ghp_max"));
+    assert!(t.login(&["a", "--from", "b"], "").unwrap().contains("angemeldet als work"));
+    assert_eq!((t.stored("a"), t.stored("b")), (Some("ghp_work".into()), Some("ghp_work".into())));
+
+    // GitLab: fine as long as no other folder on the server is signed in.
+    let t = Tools::new(&["--gitlab", "git.x"]);
+    t.login(&["a", "--token-stdin"], "glpat_max").unwrap();
+    assert!(t.login(&["a", "--token-stdin"], "glpat_work").unwrap().contains("angemeldet als work"));
+}
+
 /// Signing in with a new token removes the global login. It is revoked, unless it is the same token.
 #[test]
 fn replacing_the_global_login_keeps_the_same_token_valid() {
@@ -792,4 +913,89 @@ fn reuse_refuses_a_second_gitlab_account() {
     t.write("glab-global/token", "glpat_max");
     assert!(t.login(&["b", "--from", "global"], "").unwrap().contains("angemeldet als max"));
     assert!(t.read("glab-global/token").is_some());
+}
+
+/// hanko in a Homebrew of its own, with stand-ins for curl (serves the formula) and brew.
+#[test]
+fn upgrades_through_the_homebrew_it_came_from() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let h = Home::new(&[]);
+    let p = |s: &str| h.path().join(s);
+    let script = |path: &str, body: &str| {
+        std::fs::create_dir_all(p(path).parent().unwrap()).unwrap();
+        std::fs::write(p(path), format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(p(path), PermissionsExt::from_mode(0o755)).unwrap();
+    };
+    let run = |bin: PathBuf, args: &[&str]| {
+        let out = Command::new(bin).args(args).current_dir(h.path()).env("HOME", h.path()).env("HANKO_TEST_BIN", p("bin")).env_remove("HANKO_DATA_DIR").output().unwrap();
+        (out.status.success(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    let formula = |v: &str| script("bin/curl", &format!("echo '  version \"{v}\"'"));
+    let exe = "brew/Cellar/hanko/0.0.1/bin/hanko";
+    std::fs::create_dir_all(p(exe).parent().unwrap()).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_hanko"), p(exe)).unwrap();
+    std::fs::create_dir_all(p("brew/opt")).unwrap();
+    symlink(p("brew/Cellar/hanko/0.0.1"), p("brew/opt/hanko")).unwrap();
+    let log = || std::fs::read_to_string(p("brew.log")).unwrap_or_default();
+    let brew = |on_upgrade: &str| script("brew/bin/brew", &format!("echo brew says hi\necho \"$@\" >> '{}'\n[ \"$1\" != upgrade ] || {{ {on_upgrade}; }}", p("brew.log").display()));
+    brew("true");
+
+    // Up to date, and only looking: brew is not started.
+    formula(env!("CARGO_PKG_VERSION"));
+    assert!(run(p(exe), &["upgrade"]).1.contains("ist aktuell"));
+    formula("99.0.0");
+    let (ok, stdout, _) = run(p(exe), &["upgrade", "--check", "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert!(ok && v["available"] == true && v["homebrew"] == true && v["upgraded"] == false && v["latest"] == "99.0.0", "{v}");
+    assert_eq!(log(), "");
+
+    // Not from Homebrew: says how, changes nothing.
+    let (ok, _, stderr) = run(env!("CARGO_BIN_EXE_hanko").into(), &["upgrade"]);
+    assert!(!ok && stderr.contains("kommt nicht von Homebrew") && stderr.contains("/releases/tag/v99.0.0"), "{stderr}");
+
+    // brew ends well without installing anything (pinned), then it fails.
+    let (ok, _, stderr) = run(p(exe), &["upgrade"]);
+    assert!(!ok && stderr.contains("nicht installiert"), "{stderr}");
+    brew("exit 1");
+    let (ok, _, stderr) = run(p(exe), &["upgrade"]);
+    assert!(!ok && stderr.contains("ist fehlgeschlagen"), "{stderr}");
+
+    // The new version renews the wrappers; brew's output stays out of the JSON.
+    script("new/bin/hanko", &format!("[ \"$1\" = --version ] && echo hanko 99.0.0 || echo \"new hanko: $*\" >> '{}'", p("brew.log").display()));
+    std::fs::remove_file(p("brew.log")).unwrap();
+    brew(&format!("ln -sfn '{}' '{}'", p("new").display(), p("brew/opt/hanko").display()));
+    let (ok, stdout, stderr) = run(p(exe), &["update", "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert!(ok && v["upgraded"] == true && stderr.contains("brew says hi"), "{v} {stderr}");
+    assert_eq!(log(), "update\nupgrade --formula timosg/tap/hanko\nnew hanko: shell refresh\n");
+
+    // `brew update` fails because of some other tap: hanko still gets its new version.
+    let install = format!("ln -sfn '{}' '{}'", p("new").display(), p("brew/opt/hanko").display());
+    let reset = || {
+        std::fs::remove_file(p("brew/opt/hanko")).unwrap();
+        symlink(p("brew/Cellar/hanko/0.0.1"), p("brew/opt/hanko")).unwrap();
+    };
+    reset();
+    script("brew/bin/brew", &format!("[ \"$1\" = upgrade ] || exit 1\n{install}"));
+    let (ok, stdout, stderr) = run(p(exe), &["upgrade"]);
+    assert!(ok && stdout.contains("99.0.0 ist installiert") && stderr.contains("trotzdem"), "{stdout} {stderr}");
+    // If that was the reason nothing got installed, it says so.
+    reset();
+    script("brew/bin/brew", "[ \"$1\" = upgrade ]");
+    let (ok, _, stderr) = run(p(exe), &["upgrade"]);
+    assert!(!ok && stderr.contains("Vorher ist schon `brew update` fehlgeschlagen") && !stderr.contains("unpin"), "{stderr}");
+
+    // A relative data folder is the same one for the new version, which runs elsewhere.
+    script("new/bin/hanko", &format!("[ \"$1\" = --version ] && echo hanko 99.0.0 || echo \"$HANKO_DATA_DIR\" > '{}'", p("data.log").display()));
+    brew(&install);
+    let out = Command::new(p(exe)).arg("upgrade").current_dir(h.path()).env("HOME", h.path()).env("HANKO_TEST_BIN", p("bin")).env("HANKO_DATA_DIR", "data").output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(std::fs::read_to_string(p("data.log")).unwrap().trim(), p("data").to_string_lossy());
+
+    // What it remembered is hanko's own, so uninstalling still works.
+    std::fs::create_dir_all(p("Library/Application Support/io.github.timosg.hanko")).unwrap();
+    run(p(exe), &["upgrade", "--check"]);
+    assert!(p("Library/Application Support/io.github.timosg.hanko/update.json").exists());
+    assert!(run(p(exe), &["uninstall", "--yes"]).0);
+    assert!(!p("Library/Application Support/io.github.timosg.hanko").exists());
 }

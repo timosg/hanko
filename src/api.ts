@@ -107,6 +107,9 @@ export type UninstallPlan = {
 };
 export type UninstallReport = { done: string[]; backups: string[]; errors: string[]; keptSshKeys: string[] };
 
+/** `homebrew`: installed with it, so `hanko upgrade` works. `url`: release page of `latest`. */
+export type Update = { current: string; latest: string; available: boolean; homebrew: boolean; url: string };
+
 export type Level = "ok" | "skip" | "warn" | "fail";
 export type Check = { id: string; label: string; level: Level; message: string };
 export type CheckReport = { overall: Level; testRepo: string | null; checks: Check[] };
@@ -144,6 +147,8 @@ export const api = {
   wrapperRemove: () => invoke<WrapperChange>("wrapper_remove"),
   uninstallPlan: () => invoke<UninstallPlan>("uninstall_plan"),
   uninstallAll: () => invoke<UninstallReport>("uninstall_all"),
+  /** A newer hanko, if there is one. Asks at most once a day. */
+  updateHint: () => invoke<Update | null>("update_hint"),
   quitApp: () => invoke<void>("quit_app"),
   pickFolder: (start?: string) => invoke<string | null>("pick_folder", { start: start || null }),
 };
