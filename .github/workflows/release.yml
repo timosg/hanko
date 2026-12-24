@@ -16,7 +16,8 @@ jobs:
 
   # Runs third-party code (npm and cargo dependencies, build scripts), so it gets no write access.
   build:
-    runs-on: macos-15
+    # Intel, because GitHub often has no free arm64 Mac. Builds for both architectures.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -39,6 +40,15 @@ jobs:
       - run: cargo test --workspace --locked
       - run: scripts/package.sh aarch64-apple-darwin
       - run: scripts/package.sh x86_64-apple-darwin
+      # An arm64 Mac kills a program without a valid signature, and it cannot be started here.
+      - name: Check both programs
+        run: |
+          arm=target/aarch64-apple-darwin/release/hanko
+          intel=target/x86_64-apple-darwin/release/hanko
+          [ "$(lipo -archs "$arm")" = arm64 ]
+          codesign --verify --strict "$arm"
+          [ "$(lipo -archs "$intel")" = x86_64 ]
+          "$intel" --version
       - name: Formula
         env:
           VERSION: ${{ steps.version.outputs.version }}
