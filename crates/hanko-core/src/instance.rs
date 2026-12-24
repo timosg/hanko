@@ -26,7 +26,7 @@ impl Instance {
     /// `None` if a window is open already; that one has been told to come to the front.
     pub fn claim(data_dir: &Path) -> Result<Option<Self>, String> {
         let socket = data_dir.join(SOCKET);
-        let Some(lock) = lock_window(data_dir)? else { return notify(&socket).map(|()| None) };
+        let Some(lock) = lock_or_notify(data_dir, &socket)? else { return Ok(None) };
         // Holding the lock, whatever socket is there is a leftover.
         let listener = match fs::remove_file(&socket) {
             Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
@@ -66,11 +66,16 @@ pub fn lock_window(data_dir: &Path) -> Result<Option<File>, String> {
     }
 }
 
-/// The other window may have the lock but not the socket yet, so try for a moment.
-fn notify(socket: &Path) -> Result<(), String> {
+/// The lock, or `None` once the window that has it was told to come to the front.
+/// Tries for a moment: the other window may have the lock but not the socket yet, or it is just
+/// closing. A tool it is starting right then also holds the lock for an instant.
+fn lock_or_notify(data_dir: &Path, socket: &Path) -> Result<Option<File>, String> {
     for _ in 0..20 {
+        if let Some(lock) = lock_window(data_dir)? {
+            return Ok(Some(lock));
+        }
         if UnixStream::connect(socket).is_ok() {
-            return Ok(());
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(25));
     }
@@ -101,7 +106,15 @@ mod tests {
     fn lock_ends_with_the_window() {
         let tmp = tempfile::tempdir().unwrap();
         drop(Instance::claim(tmp.path()).unwrap().unwrap());
-        assert!(Instance::claim(tmp.path()).unwrap().is_some());
+        // The other tests start programs, and each has the lock and the socket too until it runs.
+        let free = (0..50).any(|_| {
+            let claimed = Instance::claim(tmp.path()).unwrap().is_some();
+            if !claimed {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            claimed
+        });
+        assert!(free);
     }
 
     /// A path too long for a socket still allows one window, and only one.
