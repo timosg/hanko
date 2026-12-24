@@ -22,9 +22,17 @@ jobs:
       - run: bun audit
         if: always()
         working-directory: docs
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # The official binary: compiling it takes over three minutes.
+      - name: Install cargo-audit
         if: always()
-      - run: cargo install cargo-audit --version 0.23.0 --locked
-        if: always()
+        env:
+          VERSION: 0.23.0
+          SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
+        run: |
+          mkdir "$RUNNER_TEMP/cargo-audit" && cd "$RUNNER_TEMP/cargo-audit"
+          curl -fsSLo cargo-audit.tgz "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$VERSION/cargo-audit-x86_64-unknown-linux-musl-v$VERSION.tgz"
+          echo "$SHA256  cargo-audit.tgz" | sha256sum -c
+          tar -xzf cargo-audit.tgz --strip-components=1
+          echo "$PWD" >> "$GITHUB_PATH"
       - run: cargo audit
         if: always()

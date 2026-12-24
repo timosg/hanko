@@ -1640,6 +1640,20 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             let o = c.output().unwrap();
             (o.status.code(), String::from_utf8_lossy(&o.stdout).trim().to_string())
         };
+        // Each call starts a shell and there are over 200 of them, so four at a time.
+        let check_all = |cases: &[&[&str]], expected: (Option<i32>, &str)| {
+            let (call, c) = (&call, &c);
+            std::thread::scope(|s| {
+                for part in cases.chunks(cases.len().div_ceil(4)) {
+                    s.spawn(move || {
+                        for args in part {
+                            let (code, out) = call(c, args, None);
+                            assert_eq!((code, out.as_str()), expected, "{args:?}");
+                        }
+                    });
+                }
+            });
+        };
         // Enterprise Server: the token never goes to another server.
         let refused: &[&[&str]] = &[
             &["pr", "view", "https://evil.example/o/r/pull/1"],
@@ -1764,9 +1778,7 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             &["pr", "list", "-R", "ghe.firma.de:80#/o/r"],
             &["api", "--hostname", "ghe.firma.de:8443", "user"],
         ];
-        for args in refused {
-            assert_eq!(call(&c, args, None), (Some(1), String::new()), "{args:?}");
-        }
+        check_all(refused, (Some(1), ""));
         for repo in ["evil.example/o/r", "evil.example#@ghe.firma.de/o/r"] {
             assert_eq!(call(&c, &["pr", "list"], Some(repo)), (Some(1), String::new()));
         }
@@ -1846,9 +1858,7 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
             &["neu", ".github/workflows/ci.yml"],
             &["pr", "list", "-R", "ghe.firma.de:443/o/r"],
         ];
-        for args in allowed {
-            assert_eq!(call(&c, args, None), (Some(0), "|tok-c|ghe.firma.de|".into()), "{args:?}");
-        }
+        check_all(allowed, (Some(0), "|tok-c|ghe.firma.de|"));
         // git asks for a password: only for the folder's own server (and GitHub's cloud).
         let cat = exe("cat-gh", r#"printf '%s|' "$GH_ENTERPRISE_TOKEN"; cat"#);
         let cred = base.join("gh-cred");

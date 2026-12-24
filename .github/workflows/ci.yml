@@ -21,6 +21,9 @@ jobs:
     # hanko is macOS only. Intel, because GitHub often has no free arm64 Mac.
     runs-on: macos-15-intel
     timeout-minutes: 45
+    env:
+      # Nobody debugs here: compiles and links faster, and the cache stays small.
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -29,6 +32,11 @@ jobs:
         with:
           bun-version: 1.4.x
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      # After rustup: the key contains the compiler version. Only main saves, pull requests read its cache.
+      # Not in release.yml: a release builds everything from source.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: bun install --frozen-lockfile --ignore-scripts
       # Before cargo: the app embeds dist/.
       - run: bun run build

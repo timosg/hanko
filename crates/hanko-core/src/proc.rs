@@ -258,12 +258,16 @@ mod tests {
     /// A helper that outlives the tool holds the pipes open: neither a timeout nor a normal end waits for it.
     #[test]
     fn does_not_wait_for_a_helper_with_the_pipe_open() {
-        for (script, timed_out) in [("echo a; sleep 30 & sleep 30", true), ("echo a; sleep 30 & exit 0", false)] {
-            let start = Instant::now();
-            let out = sh(script, Duration::from_secs(1)).unwrap();
-            assert_eq!((out.stdout.as_str(), out.timed_out), ("a\n", timed_out));
-            assert!(start.elapsed() < Duration::from_secs(15), "{script}");
-        }
+        std::thread::scope(|s| {
+            for (script, timed_out) in [("echo a; sleep 30 & sleep 30", true), ("echo a; sleep 30 & exit 0", false)] {
+                s.spawn(move || {
+                    let start = Instant::now();
+                    let out = sh(script, Duration::from_secs(1)).unwrap();
+                    assert_eq!((out.stdout.as_str(), out.timed_out), ("a\n", timed_out));
+                    assert!(start.elapsed() < Duration::from_secs(15), "{script}");
+                });
+            }
+        });
     }
 
     #[test]
