@@ -18,8 +18,9 @@ concurrency:
 
 jobs:
   test:
-    # hanko is macOS only.
-    runs-on: macos-15
+    # hanko is macOS only. Intel, because GitHub often has no free arm64 Mac. Releases are
+    # tested on arm64, so both get covered.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
