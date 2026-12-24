@@ -30,7 +30,20 @@ HOME=$(mktemp -d) HANKO_DATA_DIR=/tmp/hanko-test cargo run -p hanko-cli -- add ~
 ```
 
 Every pull request runs the tests, clippy and the build, plus `cargo audit` and `bun audit`. The two audits also run every week and before
-every release.
+every release, and so does the search for secrets.
+
+### Search for secrets
+
+Two tools look for tokens and keys committed by mistake: [secretlint](https://github.com/secretlint/secretlint) in the current files,
+[betterleaks](https://github.com/betterleaks/betterleaks) in the whole history of the current branch. Neither sends what it finds anywhere.
+
+```sh
+brew install betterleaks          # once; secretlint comes with bun install
+bun run secrets                   # both, or secrets:files and secrets:history
+```
+
+If one finds a real secret, revoke it first: deleting the line does not remove it from the history. If the value is made up, for example in a
+test, add exactly that value to `.secretlintrc.json` and its fingerprint to `.betterleaksignore`.
 
 ## Project layout
 
@@ -53,8 +66,8 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 `.github/workflows/release.yml` runs the tests, checks the dependencies for known vulnerabilities and builds for Apple silicon and Intel. It
-then creates the release with the archives, a provenance attestation and the Homebrew formula. If the audit finds a vulnerability, there is
-no release.
+then creates the release with the archives, a provenance attestation and the Homebrew formula. If the audit finds a vulnerability or
+the search finds a secret, there is no release.
 
 ### Update the Homebrew tap
 

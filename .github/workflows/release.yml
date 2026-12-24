@@ -14,6 +14,9 @@ jobs:
   audit:
     uses: ./.github/workflows/audit.yml
 
+  secrets:
+    uses: ./.github/workflows/secrets.yml
+
   # Runs third-party code (npm and cargo dependencies, build scripts), so it gets no write access.
   build:
     # Intel, because GitHub often has no free arm64 Mac. Builds for both architectures.
@@ -64,7 +67,7 @@ jobs:
 
   # The only job that may write to the repo and sign; it runs no code from the build.
   release:
-    needs: [audit, build]
+    needs: [audit, secrets, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
