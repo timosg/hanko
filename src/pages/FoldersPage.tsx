@@ -109,6 +109,7 @@ export function FoldersPage(props: {
           <Elsewhere
             overview={overview}
             globals={globals ? globalHosts : null}
+            unchecked={globals?.filter((fa) => fa.error).map((fa) => fa.cli) ?? []}
             wrapperActive={wrapperActive}
             onSaved={props.data.reloadOverview}
             onGlobalsChanged={props.data.reloadGlobals}
@@ -270,12 +271,15 @@ function FoundCard({ rule, onOpen }: { rule: Rule; onOpen: () => void }) {
 function Elsewhere({
   overview,
   globals,
+  unchecked,
   wrapperActive,
   onSaved,
   onGlobalsChanged,
 }: {
   overview: GitOverview;
   globals: AuthStatus[] | null;
+  /** CLIs whose logins could not be read: not the same as "no login". */
+  unchecked: string[];
   wrapperActive: boolean;
   onSaved: () => Promise<void>;
   onGlobalsChanged: () => Promise<void>;
@@ -343,10 +347,19 @@ function Elsewhere({
             <Line state="loading">
               <Dim>wird geprüft …</Dim>
             </Line>
-          ) : globals.length === 0 ? (
+          ) : globals.length === 0 && unchecked.length === 0 ? (
             <Line state={wrapperActive ? "ok" : "warn"}>{wrapperActive ? "Keine Anmeldung" : <Dim>Keine globale Anmeldung</Dim>}</Line>
           ) : (
-            globals.map((h) => <GlobalLogin key={`${h.forge}:${h.host}`} h={h} onDone={onGlobalsChanged} />)
+            <>
+              {globals.map((h) => (
+                <GlobalLogin key={`${h.forge}:${h.host}`} h={h} onDone={onGlobalsChanged} />
+              ))}
+              {unchecked.map((cli) => (
+                <Line key={cli} state="warn">
+                  {cli} <Dim>ließ sich nicht prüfen, eine Anmeldung kann noch bestehen</Dim>
+                </Line>
+              ))}
+            </>
           )}
         </Labeled>
       </div>

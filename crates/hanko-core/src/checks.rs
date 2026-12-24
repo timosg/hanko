@@ -34,6 +34,9 @@ pub struct CheckReport {
     pub checks: Vec<Check>,
 }
 
+/// Most characters of foreign text (a repo's setting, a server's answer) in a message.
+const MAX_QUOTE: usize = 300;
+
 fn is_repo(dir: &Path) -> bool {
     dir.join(".git").exists()
 }
@@ -77,7 +80,7 @@ fn check_email(p: &Profile, repo: Option<&Path>) -> Check {
                     label,
                     level: Level::Fail,
                     // The repo may set it itself, so it can hold anything, terminal escapes included.
-                    message: format!("Git liefert {}, erwartet {}. Git-Config angewendet?", proc::one_line(email), p.git_user_email),
+                    message: format!("Git liefert {}, erwartet {}. Git-Config angewendet?", proc::short(email, MAX_QUOTE), p.git_user_email),
                 }
             }
         }
@@ -118,6 +121,11 @@ fn host_key_message(host: &str, text: &str) -> Option<String> {
         format!(
             "Der Host-Schlüssel von {host} passt nicht zum gespeicherten\nDas kann ein Angriff oder ein Serverumzug sein. Bitte beim Admin von {host} nachfragen und erst dann ~/.ssh/known_hosts anpassen."
         )
+    } else if PINNED_HOST_KEYS.lines().any(|l| l.split(' ').next() == Some(host)) {
+        // hanko knows this server's key, so this is never a normal first contact.
+        format!(
+            "Der Host-Schlüssel von {host} ist nicht der veröffentlichte\nDas kann ein Angriff im Netzwerk sein. Bitte nicht mit „yes“ bestätigen, sondern in einem anderen Netz erneut prüfen und mit den Fingerprints in der Doku von {host} vergleichen."
+        )
     } else {
         format!(
             "Der Host-Schlüssel von {host} ist noch unbekannt\nhanko vertraut keinem Server beim ersten Kontakt. Einmal im Terminal `ssh -T git@{host}` ausführen, den angezeigten Fingerprint mit dem vom Admin vergleichen und mit „yes“ bestätigen."
@@ -156,14 +164,14 @@ fn check_ssh(p: &Profile, pinned: Option<&Path>) -> Check {
             let text = out.combined();
             let welcome = text.lines().find(|l| l.contains(forge.ssh_success_marker())).map(str::trim);
             match welcome {
-                Some(w) => Check { id: "ssh", label, level: Level::Ok, message: w.to_string() },
+                Some(w) => Check { id: "ssh", label, level: Level::Ok, message: proc::short(w, MAX_QUOTE) },
                 None if out.timed_out => Check { id: "ssh", label, level: Level::Fail, message: "Zeitüberschreitung".into() },
                 None if let Some(m) = host_key_message(host, &text) => Check { id: "ssh", label, level: Level::Fail, message: m },
                 None => Check {
                     id: "ssh",
                     label,
                     level: Level::Fail,
-                    message: if text.is_empty() { format!("ssh beendet mit {:?}", out.code) } else { format!("ssh meldet: {}", proc::one_line(&text)) },
+                    message: if text.is_empty() { format!("ssh beendet mit {:?}", out.code) } else { format!("ssh meldet: {}", proc::short(&text, MAX_QUOTE)) },
                 },
             }
         }
@@ -182,7 +190,7 @@ fn check_cli(p: &Profile, status: impl FnOnce() -> Result<forge::AuthStatus, Str
             label,
             level: Level::Ok,
             message: match s.user {
-                Some(u) => format!("Angemeldet als {u}"),
+                Some(u) => format!("Angemeldet als {}", proc::short(&u, 100)),
                 None => "Angemeldet".into(),
             },
         },
@@ -190,7 +198,7 @@ fn check_cli(p: &Profile, status: impl FnOnce() -> Result<forge::AuthStatus, Str
             id: "cli",
             label,
             level: Level::Fail,
-            message: s.lines.first().cloned().unwrap_or_else(|| "Nicht angemeldet".into()),
+            message: s.lines.first().map_or_else(|| "Nicht angemeldet".into(), |l| proc::short(l, MAX_QUOTE)),
         },
         Err(e) => Check { id: "cli", label, level: Level::Fail, message: e },
     }
@@ -241,6 +249,8 @@ mod tests {
         assert!(host_key_message("git.x.de", "Permission denied (publickey).").is_none());
         let unknown = "No ED25519 host key is known for git.x.de and you have requested strict checking.\nHost key verification failed.";
         assert!(host_key_message("git.x.de", unknown).unwrap().contains("noch unbekannt"));
+        let pinned = host_key_message("github.com", &unknown.replace("git.x.de", "github.com")).unwrap();
+        assert!(pinned.contains("nicht der veröffentlichte") && !pinned.contains("ssh -T"), "{pinned}");
         let changed = "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.";
         assert!(host_key_message("git.x.de", changed).unwrap().contains("passt nicht"));
     }

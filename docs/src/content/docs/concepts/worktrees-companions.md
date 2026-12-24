@@ -51,5 +51,5 @@ hanko link work ~/.mate/companions/shop-companion  # assign one yourself
 hanko unlink ~/.mate/companions/shop-companion     # take it out; hanko will not assign it again
 ```
 
-`hanko link <folder> <path>` works with any folder, not just companions. If `<path>` leads through a symlink, there must be a Git repo at
-the other end; otherwise hanko shows where the link goes and asks for that path. hanko looks for repos up to three levels deep in your folders.
+`hanko link <folder> <path>` works with any folder, not just companions. If `<path>` leads through a symlink, hanko
+assigns nothing: the link may come from someone else's repo. It shows where the link goes, and you enter that path instead. hanko looks for repos up to three levels deep in your folders.

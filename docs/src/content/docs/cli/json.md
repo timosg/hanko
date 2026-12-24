@@ -32,6 +32,9 @@ hanko status --offline --json | jq '.folders[].folder.name, .global.email'
 `hanko status --json` returns `folders` (each with `folder` and `auth`), `global` (the default identity), `handmade` (your own rules) and
 `shell` (the state of the glab/gh wrappers).
 
+`hanko global --json` returns `identity`, `logins` and `errors`. If `errors` is not empty, glab or gh could not be checked, and there may be
+sign-ins that `logins` does not show.
+
 ## Example: show the identity in your prompt
 
 ```sh

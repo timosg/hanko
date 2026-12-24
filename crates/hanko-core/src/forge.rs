@@ -321,7 +321,7 @@ pub fn validate_login(user: &str) -> Result<(), String> {
         && user.len() <= 100
         && !user.starts_with('-')
         && user.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    if ok { Ok(()) } else { Err(format!("Ungültiger Benutzername: {user:?}")) }
+    if ok { Ok(()) } else { Err(format!("Ungültiger Benutzername: {:?}", proc::short(user, 40))) }
 }
 
 /// Separates the user-facing message of an error from technical details

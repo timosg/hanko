@@ -242,7 +242,43 @@ impl Hanko {
     }
 
     /// Stores `profile` as it is and brings an applied folder up to date. Under the lock.
+    /// The keychain entry of a GitHub token does not say which server it is for. So before the
+    /// folder moves to another one, the token is gone: if hanko is interrupted, the folder is
+    /// signed out, and the old token never goes to the new server.
     pub(crate) fn save_locked(&self, profile: Profile) -> Result<SaveResult, String> {
+        let Some((prev, mut token)) = self.withdraw_token(&profile)? else { return self.save_moved(profile) };
+        let result = self.save_moved(profile);
+        // Back only if the folder is still at the old server.
+        let stayed = result.is_err() && self.store.get(&prev.id).is_ok_and(|p| (p.forge, &p.forge_host) == (prev.forge, &prev.forge_host));
+        let host = prev.forge_host.as_deref().unwrap_or_default();
+        let back = if stayed { keychain::store(&prev.id, &format!("hanko: GitHub-Token für {} ({host})", prev.name), &token) } else { Ok(()) };
+        forge::wipe(&mut token);
+        match (result, back) {
+            (Err(e), Err(_)) => Err(with_note(&e, "Das GitHub-Token des Ordners ließ sich dabei nicht wiederherstellen. Bitte neu anmelden.")),
+            (r, _) => r,
+        }
+    }
+
+    /// Takes the folder's GitHub token out of the keychain if `new` is on another server.
+    fn withdraw_token(&self, new: &Profile) -> Result<Option<(Profile, String)>, String> {
+        let Ok(prev) = self.store.get(&new.id) else { return Ok(None) };
+        let draft = profiles::normalize(new.clone(), &self.home)?;
+        if prev.forge != Some(Forge::Github) || (prev.forge, &prev.forge_host) == (draft.forge, &draft.forge_host) {
+            return Ok(None);
+        }
+        let refuse = |e: String| {
+            format!("Das bisherige GitHub-Token ließ sich nicht löschen\nEs würde sonst an den neuen Server gehen. Der Ordner bleibt beim bisherigen Server.{}{e}", forge::DETAILS)
+        };
+        let Some(mut token) = keychain::read(&prev.id).map_err(refuse)? else { return Ok(None) };
+        if let Err(e) = keychain::delete(&prev.id) {
+            forge::wipe(&mut token);
+            return Err(refuse(e));
+        }
+        Ok(Some((prev, token)))
+    }
+
+    /// [`Hanko::save_locked`] once no token can go to a wrong server any more.
+    fn save_moved(&self, profile: Profile) -> Result<SaveResult, String> {
         let g = self.git();
         let (s, scope) = (&self.store, &self.scope);
         let entries = g.block_entries()?;
@@ -282,18 +318,9 @@ impl Hanko {
         }
         let mut warning = None;
         // Another server or forge: the old folder login no longer applies.
-        // The keychain entry of a GitHub token does not say which server it is for, so the
-        // folder must not move to another one while the old token may still be there.
         if let Some(prev) = previous.as_ref().filter(|prev| prev.forge.is_some() && (prev.forge, &prev.forge_host) != (saved.forge, &saved.forge_host)) {
             let others: Vec<Profile> = s.load()?.into_iter().filter(|o| o.id != prev.id).collect();
-            if let Err(e) = scope.folder_purge(prev, &others) {
-                if prev.forge == Some(Forge::Github) && !matches!(keychain::exists(&prev.id), Ok(false)) {
-                    let restored = snapshot.as_ref().map_or(Ok(()), |s| s.restore()).and(s.upsert(prev.clone(), &g.home).map(drop));
-                    let state = restored.map_or_else(|r| format!("Zurücksetzen fehlgeschlagen: {r}"), |()| "Der Ordner bleibt beim bisherigen Server.".into());
-                    return Err(format!("Das bisherige GitHub-Token ließ sich nicht löschen\nEs würde sonst an den neuen Server gehen. {state}{}{e}", forge::DETAILS));
-                }
-                warning = Some(logout_warning(prev, &e));
-            }
+            warning = scope.folder_purge(prev, &others).err().map(|e| logout_warning(prev, &e));
         }
         scope.write_map(&s.load()?)?;
         Ok(SaveResult { profile: Self::view(&g.block_entries()?, saved), warning })
@@ -550,9 +577,11 @@ impl Hanko {
             let profiles = s.load()?;
             self.check_account(&p, forge, &host, &login, &profiles)?;
             let mut removed_global = vec![];
-            if let Ok(global) = forge::status(&Cfg::Global, forge, &host)
-                && global.has_login()
-            {
+            // Unknown is not "none": it would stay unnoticed, and with GitLab use the new token.
+            let global = forge::status(&Cfg::Global, forge, &host).map_err(|e| {
+                format!("Globale Anmeldung bei {host} ließ sich nicht prüfen\nSie würde weiter überall gelten. Der Ordner ist nicht angemeldet, es wurde nichts geändert. Bitte erneut versuchen.{}{e}", forge::DETAILS)
+            })?;
+            if global.has_login() {
                 scope
                     .global_logout(forge, &host, &profiles, Some(token))
                     .map_err(|e| format!("Globale Anmeldung bei {host} ließ sich nicht entfernen\nDer Ordner ist nicht angemeldet. Bei mehreren globalen Konten können einzelne schon abgemeldet sein.{}{e}", forge::DETAILS))?;
@@ -562,11 +591,7 @@ impl Hanko {
                 if removed_global.is_empty() {
                     return e;
                 }
-                let note = format!("Die globale Anmeldung ({}) wurde vorher schon entfernt.", removed_global.join(", "));
-                match e.split_once(forge::DETAILS) {
-                    Some((msg, details)) => format!("{msg}\n{note}{}{details}", forge::DETAILS),
-                    None => format!("{e}\n{note}"),
-                }
+                with_note(&e, &format!("Die globale Anmeldung ({}) wurde vorher schon entfernt.", removed_global.join(", ")))
             })?;
             Ok(FolderLogin { result, removed_global })
         })
@@ -588,6 +613,8 @@ impl Hanko {
 
     /// Stores a checked token of the account `login` for the folder. Under the lock.
     pub(crate) fn store_login(&self, p: &Profile, forge: Forge, host: &str, login: &str, token: &str, profiles: &[Profile]) -> Result<forge::LoginResult, String> {
+        // The gh wrapper reads the server from here: after an interrupted change it may be the old one.
+        self.scope.write_map(profiles)?;
         let cfg = self.scope.ensure_folder_cfg(&p.id, forge)?;
         match forge {
             Forge::Gitlab => forge::login(&cfg, forge, host, token),
@@ -673,6 +700,14 @@ impl Hanko {
         // Before the lock: taking it would create `.lock` in a folder that is not hanko's.
         uninstall::check_data_dir(&self.data_dir, &self.home)?;
         self.locked(|| uninstall::run(&g, &self.scope, &self.store.load()?))
+    }
+}
+
+/// An error message with one more sentence of hanko's own, before the details.
+fn with_note(e: &str, note: &str) -> String {
+    match e.split_once(forge::DETAILS) {
+        Some((msg, details)) => format!("{msg}\n{note}{}{details}", forge::DETAILS),
+        None => format!("{e}\n{note}"),
     }
 }
 

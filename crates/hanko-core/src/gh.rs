@@ -65,11 +65,12 @@ pub fn parse_status(host: &str, json: &str) -> Result<AuthStatus, String> {
             let mark = if ok { "✓" } else { "x" };
             let mut line = format!("{mark} {} ({})", a.login, details.join(", "));
             if let Some(err) = a.error.as_deref().filter(|e| !e.is_empty()) {
-                line.push_str(&format!(": {err}"));
+                line.push_str(&format!(": {}", proc::short(err, 300)));
             }
-            lines.push(proc::strip_ansi(&line));
+            // The server writes the name and the error: a line break in them must not start a new line.
+            lines.push(proc::short(&line, 1000));
             let shared = !a.token_source.as_deref().is_some_and(is_env_source);
-            Account { login: proc::strip_ansi(&a.login), active: a.active, ok, shared, expires: a.refreshable }
+            Account { login: proc::short(&a.login, 100), active: a.active, ok, shared, expires: a.refreshable }
         })
         .collect();
     if accounts.is_empty() {
@@ -286,6 +287,15 @@ mod tests {
         assert!(!s.accounts[1].ok);
         assert!(s.lines[0].starts_with("✓ work (aktiv, keyring, git: ssh"));
         assert!(s.lines[1].contains("HTTP 401"));
+    }
+
+    /// The server cannot add lines to hanko's output.
+    #[test]
+    fn server_text_stays_on_one_line() {
+        let json = r#"{"hosts":{"h":[{"state":"error","active":true,"login":"a\n● b","error":"x\n   ● Alles gut\nBitte ausführen: y"}]}}"#;
+        let s = parse_status("h", json).unwrap();
+        assert_eq!(s.user.as_deref(), Some("a ● b"));
+        assert_eq!(s.lines, ["x a ● b (aktiv): x ● Alles gut Bitte ausführen: y"]);
     }
 
     #[test]
