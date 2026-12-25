@@ -6,6 +6,8 @@ Versions up to 0.4.0 are described in the [releases on GitHub](https://github.co
 
 ## Unreleased
 
+## 0.5.0 – 2026-12-25
+
 ### Breaking
 
 - The app and the command output are now in English. Scripts that read the German text need to change; use `--json` instead.
