@@ -34,6 +34,10 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME, but Cargo.toml says $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: The changelog must have a section for this version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: scripts/changelog.sh "$VERSION"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.x
@@ -59,6 +63,7 @@ jobs:
           sha() { shasum -a 256 "target/dist/hanko-$VERSION-$1.tar.gz" | cut -d' ' -f1; }
           scripts/formula.sh "$VERSION" "$(sha aarch64-apple-darwin)" "$(sha x86_64-apple-darwin)" > target/dist/hanko.rb
           ruby -c target/dist/hanko.rb
+          scripts/changelog.sh "$VERSION" > target/dist/NOTES.md
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist
@@ -88,7 +93,10 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "hanko $GITHUB_REF_NAME" --generate-notes
+        run: |
+          # The text of the release, not one of its files.
+          mv dist/NOTES.md "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "hanko $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
 
   tap:
     needs: [build, release]

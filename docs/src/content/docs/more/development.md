@@ -59,14 +59,19 @@ The interface in `src/` uses React 19, Tailwind v4, Base UI and motion. [Interna
 
 ## Releases
 
-Increase `version` in `Cargo.toml`, `package.json` and `src-tauri/tauri.conf.json`, commit, then push the matching tag:
+Describe changes under "Unreleased" in `CHANGELOG.md` as you make them. For a release, set the version, commit, wait for the tests on `main`,
+then push the matching tag:
 
 ```sh
-git tag v0.1.0 && git push origin v0.1.0
+scripts/bump.sh 0.5.0             # version in all files, and the heading in the changelog
+git commit -am "chore: Version 0.5.0" && git push origin main
+git tag v0.5.0 && git push origin v0.5.0
 ```
 
+In Claude Code, `/release` takes you through all steps, including the Homebrew tap and this site.
+
 `.github/workflows/release.yml` runs the tests, checks the dependencies for known vulnerabilities and builds for Apple silicon and Intel. It
-then creates the release with the archives, a provenance attestation and the Homebrew formula. If the audit finds a vulnerability or
+then creates the release with the text from `CHANGELOG.md`, the archives, a provenance attestation and the Homebrew formula. If the audit finds a vulnerability or
 the search finds a secret, there is no release.
 
 ### Update the Homebrew tap
