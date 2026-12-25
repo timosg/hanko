@@ -20,6 +20,7 @@ In the code, a folder you set up is called a `Profile`. That is where names such
 | `crates/hanko-core/src/forge.rs` | Shared model (`Forge`, `AuthStatus`, …), dispatch, token handling |
 | `crates/hanko-core/src/glab.rs` | glab status, login and logout |
 | `crates/hanko-core/src/reuse.rs` | Reusing the sign-in of another folder or the global one |
+| `crates/hanko-core/src/setup.rs` | Setting up a new folder: order of the steps, reuse of the key, undoing. `hanko add` and the app both use it |
 | `crates/hanko-core/src/gh.rs` | gh status (JSON), login, logout and switch |
 | `crates/hanko-core/src/cliscope.rs` | glab/gh per folder: config folders, `folders.tsv`, wrappers, links in `~/.local/bin` |
 | `crates/hanko-core/src/ssh.rs` | Lists and creates keys, copies the public key (`pbcopy`) |
@@ -31,7 +32,7 @@ In the code, a folder you set up is called a `Profile`. That is where names such
 | `crates/hanko-core/src/paths.rs` | `~` expansion, finding programs (`/opt/homebrew/bin`, …) |
 | `crates/hanko-cli/src/lib.rs` | The `hanko` command (clap), with text or `--json` output |
 | `src-tauri/src/main.rs` | The `hanko` that ships: the command, with the window behind `hanko app` |
-| `src-tauri/src/lib.rs` | Tauri commands, each a call to `Hanko` (`list_profiles`, `save_profile`, `delete_profile`, `apply_git_config`, `auth_status`, `auth_login`, `auth_logout`, `run_checks`, `git_overview`, `adopt_rule`, `set_global_identity`, `global_logins`, `global_logout`, `wrapper_*`, `uninstall_*`, `update_hint`, plus `list_ssh_keys`, `generate_ssh_key`, `copy_public_key`, `open_token_page`). For the `auth_*` commands, the folder's `forge` decides between GitLab and GitHub. |
+| `src-tauri/src/lib.rs` | Tauri commands, each a call to `Hanko` (`list_profiles`, `save_profile`, `set_up_folder`, `delete_profile`, `apply_git_config`, `auth_status`, `auth_login`, `auth_logout`, `run_checks`, `git_overview`, `adopt_rule`, `set_global_identity`, `global_logins`, `global_logout`, `wrapper_*`, `uninstall_*`, `update_hint`, plus `list_ssh_keys`, `generate_ssh_key`, `copy_public_key`, `open_token_page`). For the `auth_*` commands, the folder's `forge` decides between GitLab and GitHub. |
 | `src/` | React interface: shadcn/ui (Base UI, Nova preset), Tailwind v4, Geist and Geist Mono, motion for animations |
 | `src/App.tsx` | Frame: fixed header, main screen, sheets |
 | `src/NewFolder.tsx` | Guided setup of a new folder, with progress for each step |

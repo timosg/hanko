@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type Profile = {
   id: string;
@@ -114,9 +114,33 @@ export type Level = "ok" | "skip" | "warn" | "fail";
 export type Check = { id: string; label: string; level: Level; message: string };
 export type CheckReport = { overall: Level; testRepo: string | null; checks: Check[] };
 
+/** The steps of `setUpFolder` in their order; `key` only with a new key. */
+export type SetUpStep = "save" | "key" | "activate" | "login";
+/** `publicKey`: of the new key; `null` if a key that existed has no `.pub` file. `loginError`: the folder is set up all the same. */
+export type SetUpResult = {
+  folder: ProfileView;
+  applied: ApplyResult | null;
+  publicKey: string | null;
+  keyReused: boolean;
+  login: FolderLogin | null;
+  loginError: string | null;
+  warning: string | null;
+};
+/** What `setUpFolder` rejects with: the folder was not set up. */
+export type SetUpError = { step: SetUpStep; message: string };
+
 export const api = {
   listProfiles: () => invoke<ProfileView[]>("list_profiles"),
   saveProfile: (profile: Profile) => invoke<SaveResult>("save_profile", { profile }),
+  /**
+   * Sets up and activates a new folder. `newKey` gives it its own key (`newKeyPath`), an existing one is used as it is.
+   * Signs in with `source`, otherwise with `token`, otherwise not at all. `onStep` hears about each step when it starts.
+   */
+  setUpFolder: (args: { profile: Profile; newKey: boolean; token: string | null; source: LoginSource | null }, onStep: (step: SetUpStep) => void) => {
+    const channel = new Channel<SetUpStep>();
+    channel.onmessage = onStep;
+    return invoke<SetUpResult>("set_up_folder", { ...args, onStep: channel });
+  },
   deleteProfile: (profileId: string) => invoke<DeleteResult>("delete_profile", { profileId }),
   applyGitConfig: (profileId: string) => invoke<ApplyResult>("apply_git_config", { profileId }),
   syncCompanions: () => invoke<CompanionSync>("sync_companions"),

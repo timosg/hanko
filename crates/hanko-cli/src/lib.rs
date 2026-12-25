@@ -9,6 +9,7 @@ use hanko_core::proc::one_line;
 use hanko_core::paths::shell_arg;
 use hanko_core::profiles::{short_name, validate_host, Profile};
 use hanko_core::reuse::LoginSource;
+use hanko_core::setup::{NewLogin, SetUp};
 use hanko_core::update::{self, Homebrew, Update};
 use hanko_core::{Hanko, ProfileView};
 use serde_json::json;
@@ -681,88 +682,59 @@ fn add(h: &Hanko, out: &Out, a: AddArgs) -> Result<(), String> {
         }
         _ => {}
     }
-    let ssh_key_path = if a.new_key { Some(format!("~/.ssh/id_ed25519_{short}")) } else { a.ssh_key };
     let draft = Profile {
         id: String::new(),
         name: short,
         directory: dir,
         git_user_name: name,
         git_user_email: a.email,
-        ssh_key_path,
+        ssh_key_path: a.ssh_key,
         forge,
         forge_host: host,
         config_file: None,
         linked: vec![],
     };
-    // A key from an earlier attempt (or by hand) under the same name is used as it is.
-    let reused = a.new_key && draft.ssh_key_path.as_deref().is_some_and(|k| hanko_core::ssh::read_public_key(k).is_ok());
-    let mut saved = h.save_profile(draft)?;
-    let p = saved.profile.profile.clone();
-    // The key comes before activating: a failure leaves nothing behind.
-    let key = match (a.new_key, reused) {
-        (false, _) => None,
-        (true, true) => Some(h.public_key(&p.id)?),
-        (true, false) => match h.generate_ssh_key(&p.id) {
-            Ok(k) => Some(k),
-            Err(e) => {
-                let _ = h.delete_profile(&p.id);
-                return Err(format!("{e}\nThe folder was not set up."));
-            }
-        },
-    };
-    let applied = match a.no_activate {
-        true => None,
-        false => match h.apply(&p.id) {
-            Ok(r) => Some(r),
-            // Undo the folder so the same command works again once the cause is fixed.
-            Err(e) => {
-                let _ = h.delete_profile(&p.id);
-                let kept = match (&key, reused) {
-                    (Some(_), false) => format!("\nThe new SSH key {} stays and will be used on the next try.", p.ssh_key_path.as_deref().unwrap_or("")),
-                    _ => String::new(),
-                };
-                return Err(format!("{e}\nThe folder was not set up.{kept}"));
-            }
-        },
-    };
-    // `saved` is from before activating.
-    saved.profile.applied = applied.is_some();
-    // Last: the folder is complete without it, and `hanko login` can repeat it.
-    let login = source.map(|(s, _)| h.login_from(&p.id, &s));
-    let (login, login_error) = match login {
-        Some(Ok(r)) => (Some(r), None),
-        Some(Err(e)) => (None, Some(e)),
-        None => (None, None),
-    };
-    let result = json!({
-        "folder": saved.profile, "applied": applied, "publicKey": key.as_deref().map(str::trim), "keyReused": reused,
-        "login": login, "loginError": login_error.as_deref().map(error_value), "warning": saved.warning,
-    });
+    let options = SetUp { new_key: a.new_key, no_activate: a.no_activate, login: source.map(|(s, _)| NewLogin::From(s)) };
+    let r = h.set_up(draft, options, |_| {}).map_err(|e| e.message)?;
+    let p = &r.folder.profile;
+    let mut result = json!(r);
+    result["loginError"] = json!(r.login_error.as_deref().map(error_value));
     out.json_or(&result, || {
         println!("{} Set up “{}”: {}", out.ok(), p.name, p.directory);
-        match &applied {
-            Some(r) => {
+        match &r.applied {
+            Some(a) => {
                 println!("  Commits inside are made as {} <{}>", p.git_user_name, p.git_user_email);
-                backups(out, [&r.backup, &r.file_backup]);
+                backups(out, [&a.backup, &a.file_backup]);
             }
             None => println!("  Not active yet. Run `hanko activate {}`", p.name),
         }
-        warn(out, saved.warning.as_deref());
-        if let Some(k) = &key {
-            let what = if reused { "Existing SSH key" } else { "New SSH key" };
-            println!("\n  {what} {}. Public key:\n  {}\n  {}", p.ssh_key_path.as_deref().unwrap_or(""), k.trim(), out.paint("2", &hint_ssh(&p)));
-            if !reused {
-                println!("  {}", out.paint("2", &hint_passphrase(p.ssh_key_path.as_deref().unwrap_or(""))));
+        warn(out, r.warning.as_deref());
+        let key = p.ssh_key_path.as_deref().unwrap_or("");
+        if let Some(public) = &r.public_key {
+            let what = if r.key_reused { "Existing SSH key" } else { "New SSH key" };
+            println!("\n  {what} {key}. Public key:\n  {public}\n  {}", out.paint("2", &hint_ssh(p)));
+            if !r.key_reused {
+                println!("  {}", out.paint("2", &hint_passphrase(key)));
             }
+        } else if r.key_reused {
+            println!("\n  Existing SSH key {key}, without a .pub file. To create it:\n    ssh-keygen -y -f {key} > {key}.pub");
         }
-        if let Some(r) = &login {
-            logged_in(out, &p, r);
+        if let Some(l) = &r.login {
+            logged_in(out, p, l);
         } else if p.forge.is_some() {
             println!("\n  Next: `hanko login {}`", p.name);
         }
     })?;
-    match login_error {
-        Some(e) => Err(format!("The folder is set up, but not signed in yet\n{e}")),
+    match &r.login_error {
+        Some(e) => {
+            // The folder is active all the same. With `--json`, stderr is only for the error.
+            if out.json {
+                let _ = h.sync_companions();
+            } else {
+                sync_companions(h, out);
+            }
+            Err(format!("The folder is set up, but not signed in yet\n{e}"))
+        }
         None => Ok(()),
     }
 }

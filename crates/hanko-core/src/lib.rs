@@ -16,6 +16,7 @@ pub mod paths;
 pub mod proc;
 pub mod profiles;
 pub mod reuse;
+pub mod setup;
 pub mod ssh;
 pub mod uninstall;
 pub mod update;

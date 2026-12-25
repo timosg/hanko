@@ -4,6 +4,7 @@
 const COMMANDS: &[&str] = &[
     "list_profiles",
     "save_profile",
+    "set_up_folder",
     "delete_profile",
     "apply_git_config",
     "sync_companions",

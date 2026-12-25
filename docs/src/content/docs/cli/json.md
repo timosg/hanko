@@ -72,7 +72,7 @@ An **identity** has `name`, `email`, `sshKey`, `sshCommand` and `signingKey`, ea
 | `status` | `folders`, `global` (the default identity), `handmade` (your own rules) and `shell` (state of the wrappers). Each entry of `folders` has `folder`, `auth` (the sign-in, `null` if not set up or not checked) and `authError` (an error as above if the check failed) |
 | `list` | A list of folders |
 | `which` | `name`, `email`, `sshKey`, `source`, `folder` and `inactive` (a folder here that is not active yet) |
-| `add` | `folder`, `applied` (`null` with `--no-activate`), `publicKey`, `keyReused`, `login`, `loginError` (an error as above; the folder is set up anyway, and the exit code is `1`) and `warning` |
+| `add` | `folder`, `applied` (`null` with `--no-activate`), `publicKey` (`null` without `--new-key`, or if the existing key has no `.pub` file), `keyReused`, `login`, `loginError` (an error as above; the folder is set up anyway, and the exit code is `1`) and `warning` |
 | `edit`, `link <folder> <path>` | The folder, plus `warning` |
 | `activate` | `profileFile`, `backup` and `fileBackup` |
 | `remove` | `restored` (your own rule is back) and `warning` |

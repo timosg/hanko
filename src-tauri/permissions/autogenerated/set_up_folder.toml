@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-up-folder"
+description = "Enables the set_up_folder command without any pre-configured scope."
+commands.allow = ["set_up_folder"]
+
+[[permission]]
+identifier = "deny-set-up-folder"
+description = "Denies the set_up_folder command without any pre-configured scope."
+commands.deny = ["set_up_folder"]

@@ -26,7 +26,8 @@ Click a folder to see everything about it:
 
 **New folder** takes you through four steps: folder, identity, SSH key and sign-in. Type the folder's path or pick it in the
 Finder with **Choose…**. For the key and the sign-in, you can reuse ones you already have.
-Then **Set up** does everything at once. If a step fails, you see which one.
+Then **Set up** does everything at once. If a step fails, you see which one. Nothing is left half-finished: you go back to the form and try
+again. Only a failed sign-in keeps the folder, and you can repeat it there.
 
 ## Everywhere else
 

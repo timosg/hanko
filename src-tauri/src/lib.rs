@@ -4,7 +4,9 @@
 use hanko_core::companions::CompanionSync;
 use hanko_core::forge::{self, Forge};
 use hanko_core::instance::Instance;
+use hanko_core::setup::{NewLogin, SetUp, SetUpError, SetUpResult, Step};
 use hanko_core::{checks, cliscope, native, paths, profiles::Profile, reuse, ssh, uninstall, update, AdoptResult, ApplyResult, DeleteResult, FolderLogin, Hanko, ProfileView, SaveResult};
+use tauri::ipc::Channel;
 use tauri::Manager;
 
 /// Runs blocking work (processes, file IO) off the main thread, with the app's [`Hanko`].
@@ -20,6 +22,24 @@ async fn list_profiles(app: tauri::AppHandle) -> Result<Vec<ProfileView>, String
 #[tauri::command]
 async fn save_profile(app: tauri::AppHandle, profile: Profile) -> Result<SaveResult, String> {
     blocking(app, move |h| h.save_profile(profile)).await
+}
+
+/// Sets up and activates a new folder. `on_step` tells the window which step is running. `token`
+/// is wiped as in [`auth_login`]; `source` is an existing login to use instead.
+#[tauri::command]
+async fn set_up_folder(app: tauri::AppHandle, profile: Profile, new_key: bool, token: Option<String>, source: Option<reuse::LoginSource>, on_step: Channel<Step>) -> Result<SetUpResult, SetUpError> {
+    blocking(app, move |h| {
+        let mut token = token.unwrap_or_default();
+        let login = match source {
+            Some(s) => Some(NewLogin::From(s)),
+            None => Some(token.trim()).filter(|t| !t.is_empty()).map(NewLogin::Token),
+        };
+        let result = h.set_up(profile, SetUp { new_key, no_activate: false, login }, |step| drop(on_step.send(step)));
+        forge::wipe(&mut token);
+        Ok(result)
+    })
+    .await
+    .map_err(|message| SetUpError { step: Step::Save, message })?
 }
 
 #[tauri::command]
@@ -241,6 +261,7 @@ pub fn run() -> Result<(), String> {
         .invoke_handler(tauri::generate_handler![
             list_profiles,
             save_profile,
+            set_up_folder,
             delete_profile,
             apply_git_config,
             sync_companions,

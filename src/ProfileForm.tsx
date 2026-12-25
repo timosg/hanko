@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { shortName } from "@/lib/names";
+import { newKeyPath, shortName } from "@/lib/names";
 import { useAction } from "@/lib/use-action";
 import { useKeyExists } from "@/lib/use-key-exists";
 import { cn } from "@/lib/utils";
@@ -62,7 +62,7 @@ export function ProfileForm(props: { initial: Profile; onSaved: (p: ProfileView)
 
   const set = (key: keyof Profile) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
-  const suggestedKey = form.name ? `~/.ssh/id_ed25519_${form.name}` : "~/.ssh/id_ed25519_<name>";
+  const suggestedKey = newKeyPath(form.name);
   const keyExists = useKeyExists(form.sshKeyPath);
   const isNew = !form.id;
 

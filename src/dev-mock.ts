@@ -1,7 +1,7 @@
 // Browser-only preview (`bun run dev` in a normal browser): fakes the Tauri
 // backend with sample data. Never loaded inside the Tauri app or in builds.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { AuthStatus, GitOverview, ProfileView, Rule } from "@/api";
+import type { ApplyResult, AuthStatus, FolderLogin, GitOverview, ProfileView, Rule, SetUpError, SetUpResult, SetUpStep } from "@/api";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -144,7 +144,7 @@ const overview = (): GitOverview => ({
 
 export function installDevMock() {
   mockWindows("main");
-  mockIPC(async (cmd, args) => {
+  const call = async (cmd: string, args?: unknown): Promise<any> => {
     const a = (args ?? {}) as Record<string, any>;
     await sleep(250);
     switch (cmd) {
@@ -155,6 +155,34 @@ export function installDevMock() {
         profiles = [...profiles.filter((x) => x.id !== p.id), p];
         return { ...p, warning: null };
       }
+      case "set_up_folder": {
+        const step = (s: SetUpStep) => a.onStep.onmessage(s);
+        const keyPath = `~/.ssh/id_ed25519_${a.profile.name}`;
+        const keyReused: boolean = a.newKey && (await call("ssh_key_exists", { path: keyPath }));
+        step("save");
+        const { warning, ...folder } = await call("save_profile", { profile: { ...a.profile, sshKeyPath: a.newKey ? keyPath : a.profile.sshKeyPath } });
+        const profileId = folder.id;
+        if (a.newKey) step("key");
+        const publicKey: string | null = a.newKey ? await call("generate_ssh_key") : null;
+        step("activate");
+        // Test hook for the browser preview: this address cannot be activated.
+        if (folder.gitUserEmail === "fail@example.org") {
+          await call("delete_profile", { profileId });
+          throw { step: "activate", message: `${folder.profileFile} already exists and is not managed by hanko\nPlease rename or delete it.\nThe folder was not set up.` } satisfies SetUpError;
+        }
+        const applied: ApplyResult = await call("apply_git_config", { profileId });
+        let login: FolderLogin | null = null;
+        let loginError: string | null = null;
+        if (a.source || a.token) {
+          step("login");
+          try {
+            login = await (a.source ? call("auth_login_from", { profileId, source: a.source }) : call("auth_login", { profileId, token: a.token }));
+          } catch (e) {
+            loginError = String(e);
+          }
+        }
+        return { folder: { ...folder, applied: true }, applied, publicKey, keyReused, login, loginError, warning } satisfies SetUpResult;
+      }
       case "delete_profile": {
         const gone = profiles.find((p) => p.id === a.profileId);
         profiles = profiles.filter((p) => p.id !== a.profileId);
@@ -162,7 +190,7 @@ export function installDevMock() {
       }
       case "apply_git_config":
         profiles = profiles.map((p) => (p.id === a.profileId ? { ...p, applied: true } : p));
-        return { profileFile: "~/.gitconfig-x", backup: "~/.gitconfig.bak-20261217-101500" };
+        return { profileFile: "~/.gitconfig-x", backup: "~/.gitconfig.bak-20261217-101500", fileBackup: null };
       case "sync_companions":
         return { assigned: [], released: [], failed: [] };
       case "list_ssh_keys":
@@ -310,5 +338,6 @@ x ${a.host}: API call failed: 403`;
         };
     }
     throw `unmocked command ${cmd}`;
-  });
+  };
+  mockIPC(call);
 }

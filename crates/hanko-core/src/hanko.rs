@@ -704,7 +704,7 @@ impl Hanko {
 }
 
 /// An error message with one more sentence of hanko's own, before the details.
-fn with_note(e: &str, note: &str) -> String {
+pub(crate) fn with_note(e: &str, note: &str) -> String {
     match e.split_once(forge::DETAILS) {
         Some((msg, details)) => format!("{msg}\n{note}{}{details}", forge::DETAILS),
         None => format!("{e}\n{note}"),

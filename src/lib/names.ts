@@ -15,6 +15,9 @@ export const shortName = (dir: string) =>
     .slice(0, 64)
     .replace(/-+$/, "");
 
+/** The key hanko makes for a new folder; the same as `new_key_path` in crates/hanko-core/src/ssh.rs. */
+export const newKeyPath = (name: string) => `~/.ssh/id_ed25519_${name.trim() || "<name>"}`;
+
 /** `path` for a command the user copies into the terminal: quoted only if needed, `~` stays usable. */
 export const shellArg = (path: string) => {
   if (/^[A-Za-z0-9_@%+=:,./~-]+$/.test(path)) return path;

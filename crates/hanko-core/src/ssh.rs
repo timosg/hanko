@@ -61,6 +61,11 @@ pub fn key_exists(key_path: &str) -> Result<bool, String> {
     Ok(paths::expand_tilde(key_path)?.is_file())
 }
 
+/// Where the own key of a new folder goes. The window shows it too: `newKeyPath` in `src/lib/names.ts`.
+pub fn new_key_path(short_name: &str) -> String {
+    format!("~/.ssh/id_ed25519_{}", short_name.trim())
+}
+
 /// Generates `ssh-keygen -t ed25519 -C <email> -f <path>` without a
 /// passphrase (a passphrase cannot be passed safely non-interactively).
 pub fn generate(key_path: &str, email: &str) -> Result<String, String> {
@@ -70,8 +75,11 @@ pub fn generate(key_path: &str, email: &str) -> Result<String, String> {
     if path.parent() != Some(dir.as_path()) {
         return Err("New keys must be directly in ~/.ssh/".into());
     }
-    if path.exists() || path.with_file_name(format!("{}.pub", path.file_name().unwrap().to_string_lossy())).exists() {
+    if path.exists() {
         return Err(format!("{key_path} already exists and will not be overwritten"));
+    }
+    if path.with_file_name(format!("{}.pub", path.file_name().unwrap().to_string_lossy())).exists() {
+        return Err(format!("{key_path}.pub already exists, but the private key {key_path} is missing\nPlease restore the private key, or rename or delete the .pub file."));
     }
     if !dir.exists() {
         fs::create_dir_all(&dir).map_err(|e| format!("Could not create ~/.ssh: {e}"))?;

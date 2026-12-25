@@ -68,13 +68,13 @@ Sets up a folder and activates it right away.
 | `--name <name>` | Name in commits. Default: the name of your default identity |
 | `--short <name>` | Short name in hanko. Default: the name of the folder, with `-` for spaces and special characters (`My Projects` becomes `My-Projects`) |
 | `--ssh-key <path>` | Use an existing SSH key |
-| `--new-key` | Create a new key: `~/.ssh/id_ed25519_<short name>` |
+| `--new-key` | Create a new key: `~/.ssh/id_ed25519_<short name>`. If this private key exists already, hanko uses it |
 | `--gitlab [host]` | Use glab in this folder. Default: `gitlab.com` |
 | `--github [host]` | Use gh in this folder. Default: `github.com` |
 | `--login-from <source>` | Reuse an existing glab/gh sign-in: a folder, `global` or `global:<account>`. Uses that folder's server; with `global`, add `--gitlab` or `--github` |
 | `--no-activate` | Save the folder without writing its rule to `~/.gitconfig` yet |
 
-If activating fails, hanko removes the folder again so that you can repeat the same command. A newly created key stays and is reused on
+If creating the key or activating fails, hanko removes the folder again so that you can repeat the same command. A newly created key stays and is reused on
 the next try.
 
 ### `hanko edit <folder>`

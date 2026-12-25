@@ -1,12 +1,12 @@
 // Guided setup for a new folder: where, who, which SSH key, which login. One button then
-// saves the profile, creates the key, activates the folder and logs in, showing each step.
+// sets up the folder in one go (`set_up` in the backend), showing each step.
 // SSH keys and glab/gh logins that exist already can be reused.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CheckIcon, CopyIcon, FolderOpenIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { ErrorPanel, parseError } from "@/components/error-panel";
-import { api, errorText, forgeInfo, type AuthStatus, type Forge, type ProfileView, type ReusableLogin, type SshKey } from "@/api";
+import { api, errorText, forgeInfo, type AuthStatus, type Forge, type ProfileView, type ReusableLogin, type SetUpError, type SetUpResult, type SetUpStep, type SshKey } from "@/api";
 import { StatusDot, type DotState } from "@/components/status-dot";
 import { Muted } from "@/components/section";
 import { PassphraseHint } from "@/components/passphrase-hint";
@@ -18,7 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { SheetHeader } from "@/ProfileDetail";
-import { shortName } from "@/lib/names";
+import { newKeyPath, shortName } from "@/lib/names";
 import { useKeyExists } from "@/lib/use-key-exists";
 import { cn } from "@/lib/utils";
 
@@ -44,7 +44,9 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
   const [host, setHost] = useState("");
   const tokenRef = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<Progress[] | null>(null);
-  const [result, setResult] = useState<{ profile: ProfileView; publicKey: string | null; ok: boolean } | null>(null);
+  const [result, setResult] = useState<SetUpResult | null>(null);
+  /** A step failed and nothing was set up; the form still has the answers. */
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     api
@@ -59,8 +61,8 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
   }, []);
 
   const profileName = nameTouched ? name : shortName(dir);
-  const newKeyPath = `~/.ssh/id_ed25519_${profileName || "<name>"}`;
-  const newKeyExists = useKeyExists(profileName ? newKeyPath : null) === true;
+  const newKey = newKeyPath(profileName);
+  const newKeyExists = useKeyExists(profileName ? newKey : null) === true;
   // Keys of other folders can lie outside ~/.ssh.
   const usedBy = (path: string) => props.profiles.filter((p) => p.sshKeyPath === path).map((p) => p.name);
   const knownKeys = [...new Set([...(keys ?? []).map((k) => k.path), ...props.profiles.flatMap((p) => p.sshKeyPath ?? []), ...(props.globalKey ? [props.globalKey] : [])])];
@@ -72,8 +74,6 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
   const reused = forgeLogins.find((l) => loginKey(l) === reuse && !l.expires);
   // An empty server field means github.com for GitHub (the backend fills it in too).
   const hostLabel = reused?.host || host.trim() || (forge === "github" ? forgeInfo.github.hostPlaceholder : "");
-  const keyPath = keyMode === "new" ? newKeyPath : keyMode === "existing" ? existingKey : "";
-  const running = progress !== null && result === null;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -81,70 +81,66 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
     const token = tokenRef.current?.value.trim() ?? "";
     if (tokenRef.current) tokenRef.current.value = "";
     const login = forge !== "none" && (!!reused || !!token);
-
-    // Ask again now: the check above may not have answered yet.
-    const generateKey = keyMode === "new" && !(await api.sshKeyExists(newKeyPath).catch(() => newKeyExists));
-    const steps: Progress[] = [
-      { label: "Save folder", state: "skip" },
-      ...(generateKey ? [{ label: "Create SSH key", state: "skip" as const }] : []),
-      { label: "Activate folder", state: "skip" },
-      ...(login ? [{ label: `Sign in to ${hostLabel}`, state: "skip" as const }] : []),
+    const steps: { id: SetUpStep; label: string }[] = [
+      { id: "save", label: "Save folder" },
+      ...(keyMode === "new" ? [{ id: "key" as const, label: "SSH key" }] : []),
+      { id: "activate", label: "Activate folder" },
+      ...(login ? [{ id: "login" as const, label: `Sign in to ${hostLabel}` }] : []),
     ];
-    setProgress(steps);
-    let i = 0;
-    const mark = (state: DotState, detail?: string) => {
-      steps[i] = { ...steps[i], state, detail };
-      setProgress([...steps]);
+    /** Steps before `id` are done, `id` itself is in `state`, the rest has not started. */
+    const show = (id: SetUpStep, state: DotState, detail?: string) => {
+      const at = steps.findIndex((s) => s.id === id);
+      setProgress(steps.map((s, i) => ({ label: s.label, ...(i < at ? { state: "ok" } : i === at ? { state, detail } : { state: "skip" }) })));
     };
-    const step = async <T,>(fn: () => Promise<T>): Promise<T> => {
-      mark("loading");
-      try {
-        const r = await fn();
-        mark("ok");
-        i++;
-        return r;
-      } catch (err) {
-        mark("fail", errorText(err));
-        throw err;
-      }
-    };
-
-    let profile: ProfileView | null = null;
-    let publicKey: string | null = null;
+    show("save", "loading");
+    // The last word on the steps is the answer: a message about a step may arrive after it.
+    let answered = false;
     try {
-      profile = await step(() =>
-        api.saveProfile({
-          id: "",
-          name: profileName,
-          directory: dir,
-          gitUserName: gitName,
-          gitUserEmail: email,
-          sshKeyPath: keyPath || undefined,
-          forge: forge === "none" ? undefined : forge,
-          forgeHost: forge === "none" ? undefined : reused?.host || host.trim() || undefined,
-        }),
-      );
-      const p = profile;
-      if (generateKey) publicKey = await step(() => api.generateSshKey(p.id));
-      await step(() => api.applyGitConfig(p.id));
-      if (login) {
-        const res = await step(() => (reused ? api.authLoginFrom(p.id, reused.source) : api.authLogin(p.id, token)));
-        props.onAuth(p.id, res.status);
-        loginToast(p.forgeHost || hostLabel, res);
+      const r = await api
+        .setUpFolder(
+          {
+            profile: {
+              id: "",
+              name: profileName,
+              directory: dir,
+              gitUserName: gitName,
+              gitUserEmail: email,
+              sshKeyPath: keyMode === "existing" ? existingKey || undefined : undefined,
+              forge: forge === "none" ? undefined : forge,
+              forgeHost: forge === "none" ? undefined : reused?.host || host.trim() || undefined,
+            },
+            newKey: keyMode === "new",
+            token: login && !reused ? token : null,
+            source: (login && reused?.source) || null,
+          },
+          (step) => !answered && show(step, "loading"),
+        )
+        .finally(() => (answered = true));
+      if (r.loginError) show("login", "fail", r.loginError);
+      else show(steps[steps.length - 1].id, "ok");
+      if (r.login) {
+        props.onAuth(r.folder.id, r.login.status);
+        loginToast(r.folder.forgeHost || hostLabel, r.login);
       }
-      setResult({ profile: { ...p, applied: true }, publicKey, ok: true });
-    } catch {
-      // A failed first step leaves nothing behind: back to the form. Later failures keep
-      // the saved profile; the rest can be finished in the folder.
-      if (profile) setResult({ profile, publicKey, ok: false });
-      else setProgress(null);
+      if (r.warning) toast.warning(r.warning);
+      setResult(r);
+      props.onCreated();
+    } catch (err) {
+      const e = err as SetUpError;
+      if (e?.step) show(e.step, "fail", e.message);
+      else show("save", "fail", errorText(err));
+      setFailed(true);
     }
-    if (profile) props.onCreated();
+  };
+
+  const back = () => {
+    setFailed(false);
+    setProgress(null);
   };
 
   return (
     <>
-      <SheetHeader title={result ? (result.ok ? "Done" : "Almost done") : "New folder"} onClose={props.onClose} />
+      <SheetHeader title={result ? (result.loginError ? "Almost done" : "Done") : failed ? "Not set up" : "New folder"} onClose={props.onClose} />
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto max-w-2xl p-5">
           <AnimatePresence mode="wait" initial={false}>
@@ -161,7 +157,20 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
                     </li>
                   ))}
                 </ul>
-                {result && <Done result={result} onOpen={() => props.onOpen(result.profile)} onClose={props.onClose} />}
+                {result && <Done result={result} onOpen={() => props.onOpen(result.folder)} onClose={props.onClose} />}
+                {failed && (
+                  <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-4 border-t pt-4">
+                    <p className="text-sm">
+                      Your answers are still in the form{forge !== "none" && !reused ? ", except the token" : ""}. You can change them and try again.
+                    </p>
+                    <div className="flex justify-end gap-1.5">
+                      <Button variant="ghost" onClick={props.onClose}>
+                        <XIcon /> Close
+                      </Button>
+                      <Button onClick={back}>Back to the form</Button>
+                    </div>
+                  </motion.div>
+                )}
               </motion.div>
             ) : (
               <motion.form key="form" onSubmit={submit} initial={false} exit={{ opacity: 0, y: -4 }} className="flex flex-col gap-7">
@@ -212,7 +221,7 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
                 <Step n={3} title="SSH key" text="So push and pull use the right key in this folder.">
                   <div role="radiogroup" aria-label="SSH key" className="flex flex-col gap-1.5">
                     <Choice checked={keyMode === "new"} onSelect={() => setKeyMode("new")} title="Create a new key" badge="recommended">
-                      <span className="font-mono">{newKeyPath}</span>
+                      <span className="font-mono">{newKey}</span>
                       {newKeyExists && " already exists and will be used."}
                     </Choice>
                     <Choice
@@ -328,7 +337,7 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
                   <Button type="button" variant="ghost" onClick={props.onClose}>
                     Cancel
                   </Button>
-                  <Button type="submit" disabled={running}>
+                  <Button type="submit">
                     Set up
                   </Button>
                 </div>
@@ -341,8 +350,8 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
   );
 }
 
-function Done(props: { result: { profile: ProfileView; publicKey: string | null; ok: boolean }; onOpen: () => void; onClose: () => void }) {
-  const { profile, publicKey, ok } = props.result;
+function Done(props: { result: SetUpResult; onOpen: () => void; onClose: () => void }) {
+  const { folder: profile, publicKey, keyReused, loginError } = props.result;
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -357,18 +366,12 @@ function Done(props: { result: { profile: ProfileView; publicKey: string | null;
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-4 border-t pt-4">
       <p className="text-sm">
-        {ok ? (
-          <>
-            Commits in <span className="font-mono text-[0.85rem]">{profile.directory}</span> now use{" "}
-            <span className="font-medium">{profile.gitUserEmail}</span>.
-          </>
-        ) : (
-          "The folder is saved, but one step failed. You can finish it in the folder."
-        )}
+        Commits in <span className="font-mono text-[0.85rem]">{profile.directory}</span> now use{" "}
+        <span className="font-medium">{profile.gitUserEmail}</span>.{loginError && " Only the sign-in failed. You can repeat it in the folder."}
       </p>
       {publicKey && (
         <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
-          <p className="text-xs font-medium">One more step: add the new key</p>
+          <p className="text-xs font-medium">{keyReused ? "The key existed already. Add it if you have not yet" : "One more step: add the new key"}</p>
           <Muted>
             {profile.forge && profile.forgeHost
               ? `Paste it on ${profile.forgeHost} under Settings → SSH Keys.`
@@ -379,7 +382,7 @@ function Done(props: { result: { profile: ProfileView; publicKey: string | null;
             {copied ? <CheckIcon className="text-emerald-500" /> : <CopyIcon />}
             {copied ? "Copied" : "Copy public key"}
           </Button>
-          {profile.sshKeyPath && <PassphraseHint keyPath={profile.sshKeyPath} />}
+          {profile.sshKeyPath && !keyReused && <PassphraseHint keyPath={profile.sshKeyPath} />}
         </div>
       )}
       <div className="flex justify-end gap-1.5">

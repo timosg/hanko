@@ -9,6 +9,7 @@
     "core:window:allow-start-dragging",
     "allow-list-profiles",
     "allow-save-profile",
+    "allow-set-up-folder",
     "allow-delete-profile",
     "allow-apply-git-config",
     "allow-sync-companions",

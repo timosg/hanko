@@ -1087,6 +1087,27 @@ fn profiles_file_has_a_version() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
 }
 
+/// Only a complete key pair is used again. A lone `.pub` is no key, and nothing is set up.
+#[test]
+fn new_key_needs_the_private_key_too() {
+    let h = Home::new(&[]);
+    let key = h.path().join(".ssh/id_ed25519_work");
+    let public = h.path().join(".ssh/id_ed25519_work.pub");
+    let add = || h.hanko(&["add", "~/work", "--email", "w@x", "--new-key"]);
+    std::fs::create_dir(h.path().join(".ssh")).unwrap();
+    std::fs::write(&public, "ssh-ed25519 AAAA x\n").unwrap();
+    let e = add().unwrap_err();
+    assert!(e.contains("private key ~/.ssh/id_ed25519_work is missing") && e.contains("not set up"), "{e}");
+    assert!(!key.exists() && !h.hanko(&["list"]).unwrap().contains("work"));
+
+    std::fs::remove_file(&public).unwrap();
+    assert!(add().unwrap().contains("New SSH key"));
+    let before = std::fs::read(&key).unwrap();
+    h.hanko(&["rm", "work", "--yes"]).unwrap();
+    assert!(add().unwrap().contains("Existing SSH key"));
+    assert_eq!(std::fs::read(&key).unwrap(), before);
+}
+
 /// Two folders fit, one goes: the companion follows the other right away.
 #[test]
 fn removing_a_folder_checks_the_companions_again() {
@@ -1114,5 +1135,48 @@ fn umlauts_work_in_either_spelling() {
             h.hanko(&["rm", &format!("~/{typed}"), "--yes"]).unwrap();
             assert_eq!(h.email(&repo), "global@x");
         }
+    }
+}
+
+/// A private key without its `.pub` file is used all the same, as in the window.
+#[test]
+fn new_key_uses_a_private_key_without_a_pub_file() {
+    let h = Home::new(&[]);
+    std::fs::create_dir(h.path().join(".ssh")).unwrap();
+    std::fs::write(h.path().join(".ssh/id_ed25519_work"), "own").unwrap();
+    let r: serde_json::Value = serde_json::from_str(&h.hanko(&["add", "~/work", "--email", "w@x", "--new-key", "--json"]).unwrap()).unwrap();
+    assert_eq!((&r["keyReused"], &r["publicKey"], &r["folder"]["sshKeyPath"]), (&true.into(), &serde_json::Value::Null, &"~/.ssh/id_ed25519_work".into()));
+    assert_eq!(std::fs::read_to_string(h.path().join(".ssh/id_ed25519_work")).unwrap(), "own");
+    h.hanko(&["rm", "work", "--yes"]).unwrap();
+    assert!(h.hanko(&["add", "~/work", "--email", "w@x", "--new-key"]).unwrap().contains("without a .pub file"));
+}
+
+/// Activating fails after the key was made: no folder is left, and the next try uses the key.
+#[test]
+fn a_failed_setup_keeps_only_the_new_key() {
+    let h = Home::new(&[]);
+    let add = || h.hanko(&["add", "~/work", "--email", "w@x", "--new-key"]);
+    std::fs::write(h.path().join(".gitconfig-work"), "[user]\n").unwrap();
+    let e = add().unwrap_err();
+    assert!(e.contains("The folder was not set up.") && e.contains("id_ed25519_work stays"), "{e}");
+    assert!(h.path().join(".ssh/id_ed25519_work").exists());
+    assert_eq!(h.hanko(&["list", "--json"]).unwrap().trim(), "[]");
+    std::fs::remove_file(h.path().join(".gitconfig-work")).unwrap();
+    assert!(add().unwrap().contains("Existing SSH key"));
+}
+
+/// The folder is active even if the sign-in fails, so its companions follow. With `--json`,
+/// stderr is only the error.
+#[test]
+fn companions_follow_a_folder_whose_sign_in_failed() {
+    for json in [false, true] {
+        let h = Home::new(&[]);
+        h.companions(&[("firma", "firma.de")]);
+        h.add("idle", &["--gitlab", "firma.de", "--no-activate"]);
+        let args = ["add", "~/work", "--email", "w@x", "--login-from", "idle", "--json"];
+        let e = h.hanko(&args[..if json { 7 } else { 6 }]).unwrap_err();
+        assert!(e.contains("set up, but not signed in yet"), "{e}");
+        assert_eq!(e.lines().count() == 1, json, "{e}");
+        assert_eq!(h.mail("c/firma"), "w@x");
     }
 }
