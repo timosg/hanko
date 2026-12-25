@@ -16,6 +16,16 @@ cargo run -p hanko-cli -- status  # run the command from source
 cargo test --workspace            # Rust tests, with real git in a temporary HOME
 ```
 
+Before a release, try the app once with an empty test home and once with your own folders:
+
+```sh
+scripts/try.sh                    # empty test home, deleted afterwards
+scripts/try.sh --real             # your real folders, after a backup
+scripts/try.sh --restore          # back to how it was before
+```
+
+The backup does not cover tokens in the keychain: if you sign in or out while testing, that stays.
+
 Some tests need the network and the keychain, so they run only on request. They check that invalid tokens are rejected:
 
 ```sh

@@ -55,7 +55,8 @@ Commit as `chore: Version <version>` and push `main`. Wait in the background for
 
 ## 5. Confirm, then tag
 
-Show the user the version, the changelog text and the CI result, and ask whether to publish. After a yes:
+Show the user the version, the changelog text and the CI result. Ask whether they have tried this state with `scripts/try.sh` and
+`scripts/try.sh --real` (run neither `--real` nor `--restore` yourself), and whether to publish. After a yes:
 
 ```sh
 git tag v<version> && git push origin v<version>

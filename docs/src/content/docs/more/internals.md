@@ -41,7 +41,7 @@ In the code, a folder you set up is called a `Profile`. That is where names such
 | `src/components/wrapper-setup.tsx` | Sets up and removes the glab/gh wrappers |
 | `src/components/token-form.tsx` | Token input: the value stays in the field and is cleared on submit |
 | `src/dev-mock.ts` | Sample data for the browser preview, not in the production bundle |
-| `scripts/` | `package.sh` builds and packs a release, `licenses.ts` collects the licenses of the bundled packages, `formula.sh` writes the Homebrew formula, `bump.sh` sets the version, `changelog.sh` prints the notes of a version |
+| `scripts/` | `package.sh` builds and packs a release, `licenses.ts` collects the licenses of the bundled packages, `formula.sh` writes the Homebrew formula, `bump.sh` sets the version, `changelog.sh` prints the notes of a version, `try.sh` tries the current code |
 
 ## Data model
 

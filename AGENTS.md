@@ -26,7 +26,8 @@ Run the build, tests and clippy before you call a change done. CI runs the same.
 
 ## Never touch the real configuration
 
-`hanko` changes `~/.gitconfig`, `~/.ssh`, `~/.local/bin` and the keychain. `bun run app` uses the real ones too. Try commands only like this:
+`hanko` changes `~/.gitconfig`, `~/.ssh`, `~/.local/bin` and the keychain. `bun run app` and
+`scripts/try.sh --real` use the real ones too: leave those to the user. Try commands only like this:
 
 ```sh
 T=$(mktemp -d); HOME=$T HANKO_DATA_DIR=$T/data HANKO_KEYCHAIN=$T/none HANKO_NO_UPDATE_CHECK=1 target/debug/hanko …
