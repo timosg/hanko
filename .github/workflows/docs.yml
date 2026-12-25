@@ -1,9 +1,7 @@
 name: Docs
 
 on:
-  push:
-    branches: [main]
-    paths: ["docs/**", ".github/workflows/docs.yml"]
+  # By hand after a release, so the site never describes a version nobody can install yet.
   workflow_dispatch:
 
 permissions:

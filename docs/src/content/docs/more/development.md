@@ -93,5 +93,5 @@ bun run dev       # http://localhost:4321/hanko/
 bun run build     # → docs/dist
 ```
 
-A push to `main` that changes `docs/` builds the site and publishes it on GitHub Pages. In the repo, *Settings → Pages → Source* must be set
+Publish the site on GitHub Pages after a release, so that it matches the version people can install: `gh workflow run docs.yml`. In the repo, *Settings → Pages → Source* must be set
 to "GitHub Actions".
