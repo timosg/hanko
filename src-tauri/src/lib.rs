@@ -87,7 +87,7 @@ async fn pick_folder(app: tauri::AppHandle, start: Option<String>) -> Result<Opt
             .and_then(|s| paths::expand_tilde_with(s.trim(), &home).ok())
             .and_then(|p| p.ancestors().find(|a| a.is_dir()).map(|a| a.to_path_buf()))
             .unwrap_or_else(|| home.clone());
-        let picked = app.dialog().file().set_title("Ordner wählen").set_directory(start).blocking_pick_folder();
+        let picked = app.dialog().file().set_title("Choose a folder").set_directory(start).blocking_pick_folder();
         let Some(picked) = picked else { return Ok(None) };
         let path = picked.into_path().map_err(|e| e.to_string())?;
         Ok(Some(format!("{}/", paths::contract_tilde_with(&path.to_string_lossy(), &home))))
@@ -271,5 +271,5 @@ pub fn run() -> Result<(), String> {
             pick_folder,
         ])
         .run(tauri::generate_context!())
-        .map_err(|e| format!("Fenster öffnen: {e}"))
+        .map_err(|e| format!("Could not open the window: {e}"))
 }

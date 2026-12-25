@@ -123,9 +123,9 @@ fn fetch(timeout: Duration) -> Result<Version, String> {
     let args = ["-q", "--proto", "=https", "--max-redirs", "0", "-fsS", "--max-time", &secs, "--max-filesize", "1048576", FORMULA_URL];
     let out = proc::run(&curl, &args, None, timeout + Duration::from_secs(1))?;
     if !out.success() {
-        return Err(format!("Neueste Version nicht abrufbar\nIst das Internet erreichbar?{}{}", crate::forge::DETAILS, out.combined()));
+        return Err(format!("Could not look up the newest version\nAre you online?{}{}", crate::forge::DETAILS, out.combined()));
     }
-    formula_version(&out.stdout).ok_or_else(|| "Neueste Version nicht erkannt: Die Homebrew-Formel sieht anders aus als erwartet".into())
+    formula_version(&out.stdout).ok_or_else(|| "Could not read the newest version: the Homebrew formula looks different than expected".into())
 }
 
 /// The `version "x.y.z"` line of the formula (see `scripts/formula.sh`).
@@ -164,7 +164,7 @@ impl Homebrew {
         // only shows below.
         let updated = self.brew(&["update"]);
         if updated.is_err() {
-            eprintln!("`brew update` meldet Fehler, hanko versucht die Aktualisierung trotzdem.");
+            eprintln!("`brew update` reports errors. hanko tries to update anyway.");
         }
         self.brew(&["upgrade", "--formula", FORMULA])?;
         // `brew upgrade` also succeeds without doing anything, e.g. for a pinned formula.
@@ -172,10 +172,10 @@ impl Homebrew {
         let installed = installed.stdout.trim().strip_prefix("hanko ").and_then(Version::parse);
         if installed.is_none() || installed < Version::parse(latest) {
             let why = match updated {
-                Ok(()) => format!("Festgehalten? Dann hilft `brew unpin {FORMULA}`."),
-                Err(_) => "Vorher ist schon `brew update` fehlgeschlagen.".into(),
+                Ok(()) => format!("Is it pinned? Then `brew unpin {FORMULA}` helps."),
+                Err(_) => "`brew update` had already failed before.".into(),
             };
-            return Err(format!("Homebrew hat hanko {latest} nicht installiert\nMehr dazu steht in der Ausgabe von Homebrew. {why}"));
+            return Err(format!("Homebrew did not install hanko {latest}\nThe output of Homebrew says more. {why}"));
         }
         Ok(())
     }
@@ -190,7 +190,7 @@ impl Homebrew {
             .stdout(Stdio::from(std::io::stderr()))
             .status()
             .map_err(|e| format!("{shown}: {e}"))?;
-        if status.success() { Ok(()) } else { Err(format!("`{shown}` ist fehlgeschlagen\nMehr dazu steht in der Ausgabe von Homebrew.")) }
+        if status.success() { Ok(()) } else { Err(format!("`{shown}` failed\nThe output of Homebrew says more.")) }
     }
 }
 

@@ -32,8 +32,8 @@ pub fn read_untrusted(path: &Path) -> Option<String> {
 pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     let path = resolve_target(path);
-    let dir = path.parent().ok_or_else(|| format!("Kein Elternordner: {}", path.display()))?;
-    fs::create_dir_all(dir).map_err(|e| format!("{} anlegen: {e}", dir.display()))?;
+    let dir = path.parent().ok_or_else(|| format!("No parent folder: {}", path.display()))?;
+    fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let mode = fs::metadata(&path).map(|m| m.permissions().mode() & 0o7777).unwrap_or(0o644);
     let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     // Unique per write (process, counter), so concurrent writes of the same file, even from
@@ -60,5 +60,5 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), String> {
     if result.is_err() && !tmp.as_os_str().is_empty() {
         let _ = fs::remove_file(&tmp);
     }
-    result.map_err(|e| format!("{} schreiben: {e}", path.display()))
+    result.map_err(|e| format!("Could not write {}: {e}", path.display()))
 }

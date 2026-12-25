@@ -21,7 +21,7 @@ Normally, signing in to `glab` or `gh` applies everywhere. hanko signs both in p
 4. Links in `~/.local/bin` (`gh`, `glab`, `hanko`) put the wrappers in your `PATH`. Your shell files stay unchanged, and hanko never
    overwrites files there that are not its own.
 
-hanko creates the links only when you run `hanko shell install` or click **Einrichten** (Set up) in the app. `hanko shell remove` deletes
+hanko creates the links only when you run `hanko shell install` or click **Set up** in the app. `hanko shell remove` deletes
 them again.
 
 ### If another gh comes first
@@ -59,7 +59,7 @@ hanko login work                             # with a new token
 hanko login work --from shop                 # with the account of the folder "shop"
 ```
 
-In the app, open the folder and click **Konto wechseln** (Switch account). This changes only the `glab` or `gh` account. Name, email and
+In the app, open the folder and click **Switch account**. This changes only the `glab` or `gh` account. Name, email and
 SSH key stay as they are; change those with `hanko edit`.
 
 On GitLab, all folders on the same server share one account. Sign out of the other folders on that server first, otherwise hanko refuses.
@@ -75,7 +75,7 @@ hanko login shop --from global:mara-work     # one of several global gh accounts
 hanko add ~/code/shop --email you@shop.example --ssh-key ~/.ssh/id_ed25519_work --login-from work
 ```
 
-In the app, **Neuer Ordner** (New folder) lists them in step 4, and an existing folder lists those on its server when you sign in or
+In the app, **New folder** lists them in step 4, and an existing folder lists those on its server when you sign in or
 switch accounts. hanko checks the token with the server as usual. The original sign-in
 stays, including a global one.
 

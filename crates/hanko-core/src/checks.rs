@@ -59,13 +59,13 @@ pub fn find_test_repo(dir: &Path) -> Option<PathBuf> {
 }
 
 fn check_email(p: &Profile, repo: Option<&Path>) -> Check {
-    let label = "Git-E-Mail".to_string();
+    let label = "Git email".to_string();
     let Some(repo) = repo else {
-        return Check { id: "email", label, level: Level::Warn, message: "Kein Git-Repo im Ordner gefunden".into() };
+        return Check { id: "email", label, level: Level::Warn, message: "No Git repo found in the folder".into() };
     };
     let result = paths::resolve_bin("git").and_then(|git| {
         let repo_s = repo.to_string_lossy();
-        proc::run(&git, &["-C", &repo_s, "config", "user.email"], None, Duration::from_secs(10))
+        proc::run(&git, &["-C", &repo_s, "config", "user.email"], None, proc::GIT_TIMEOUT)
     });
     match result {
         Ok(out) => {
@@ -73,14 +73,14 @@ fn check_email(p: &Profile, repo: Option<&Path>) -> Check {
             if email == p.git_user_email {
                 Check { id: "email", label, level: Level::Ok, message: format!("{email} ✓") }
             } else if email.is_empty() {
-                Check { id: "email", label, level: Level::Fail, message: "Keine user.email gesetzt".into() }
+                Check { id: "email", label, level: Level::Fail, message: "user.email is not set".into() }
             } else {
                 Check {
                     id: "email",
                     label,
                     level: Level::Fail,
                     // The repo may set it itself, so it can hold anything, terminal escapes included.
-                    message: format!("Git liefert {}, erwartet {}. Git-Config angewendet?", proc::short(email, MAX_QUOTE), p.git_user_email),
+                    message: format!("Git returns {}, expected {}. Is the folder active?", proc::short(email, MAX_QUOTE), p.git_user_email),
                 }
             }
         }
@@ -119,24 +119,24 @@ fn host_key_message(host: &str, text: &str) -> Option<String> {
     }
     Some(if text.contains("IDENTIFICATION HAS CHANGED") {
         format!(
-            "Der Host-Schlüssel von {host} passt nicht zum gespeicherten\nDas kann ein Angriff oder ein Serverumzug sein. Bitte beim Admin von {host} nachfragen und erst dann ~/.ssh/known_hosts anpassen."
+            "The host key of {host} does not match the saved one\nThis can be an attack, or the server has moved. Please ask the admin of {host} before you change ~/.ssh/known_hosts."
         )
     } else if PINNED_HOST_KEYS.lines().any(|l| l.split(' ').next() == Some(host)) {
         // hanko knows this server's key, so this is never a normal first contact.
         format!(
-            "Der Host-Schlüssel von {host} ist nicht der veröffentlichte\nDas kann ein Angriff im Netzwerk sein. Bitte nicht mit „yes“ bestätigen, sondern in einem anderen Netz erneut prüfen und mit den Fingerprints in der Doku von {host} vergleichen."
+            "The host key of {host} is not the published one\nThis can be an attack in your network. Do not confirm with “yes”. Check again in another network, and compare with the fingerprints in the documentation of {host}."
         )
     } else {
         format!(
-            "Der Host-Schlüssel von {host} ist noch unbekannt\nhanko vertraut keinem Server beim ersten Kontakt. Einmal im Terminal `ssh -T git@{host}` ausführen, den angezeigten Fingerprint mit dem vom Admin vergleichen und mit „yes“ bestätigen."
+            "The host key of {host} is not known yet\nhanko trusts no server on first contact. Run `ssh -T git@{host}` in the terminal once, compare the fingerprint with the one from your admin and confirm with “yes”."
         )
     })
 }
 
 fn check_ssh(p: &Profile, pinned: Option<&Path>) -> Check {
-    let label = "SSH-Verbindung".to_string();
+    let label = "SSH connection".to_string();
     let (Some(forge), Some(host), Some(key)) = (p.forge, &p.forge_host, &p.ssh_key_path) else {
-        return Check { id: "ssh", label, level: Level::Skip, message: "Forge-Host oder SSH-Key fehlt".into() };
+        return Check { id: "ssh", label, level: Level::Skip, message: "No server or no SSH key set".into() };
     };
     let result = paths::resolve_bin("ssh").and_then(|ssh| {
         let key = paths::expand_tilde(key)?;
@@ -165,13 +165,13 @@ fn check_ssh(p: &Profile, pinned: Option<&Path>) -> Check {
             let welcome = text.lines().find(|l| l.contains(forge.ssh_success_marker())).map(str::trim);
             match welcome {
                 Some(w) => Check { id: "ssh", label, level: Level::Ok, message: proc::short(w, MAX_QUOTE) },
-                None if out.timed_out => Check { id: "ssh", label, level: Level::Fail, message: "Zeitüberschreitung".into() },
+                None if out.timed_out => Check { id: "ssh", label, level: Level::Fail, message: "Timed out".into() },
                 None if let Some(m) = host_key_message(host, &text) => Check { id: "ssh", label, level: Level::Fail, message: m },
                 None => Check {
                     id: "ssh",
                     label,
                     level: Level::Fail,
-                    message: if text.is_empty() { format!("ssh beendet mit {:?}", out.code) } else { format!("ssh meldet: {}", proc::short(&text, MAX_QUOTE)) },
+                    message: if text.is_empty() { format!("ssh exited with {:?}", out.code) } else { format!("ssh says: {}", proc::short(&text, MAX_QUOTE)) },
                 },
             }
         }
@@ -181,24 +181,24 @@ fn check_ssh(p: &Profile, pinned: Option<&Path>) -> Check {
 
 fn check_cli(p: &Profile, status: impl FnOnce() -> Result<forge::AuthStatus, String>) -> Check {
     let Some(forge) = p.forge.filter(|_| p.forge_host.is_some()) else {
-        return Check { id: "cli", label: "CLI-Login".into(), level: Level::Skip, message: "Keine Forge konfiguriert".into() };
+        return Check { id: "cli", label: "CLI sign-in".into(), level: Level::Skip, message: "No GitLab or GitHub set up".into() };
     };
-    let label = format!("{}-Login", forge.cli());
+    let label = format!("{} sign-in", forge.cli());
     match status() {
         Ok(s) if s.authenticated => Check {
             id: "cli",
             label,
             level: Level::Ok,
             message: match s.user {
-                Some(u) => format!("Angemeldet als {}", proc::short(&u, 100)),
-                None => "Angemeldet".into(),
+                Some(u) => format!("Signed in as {}", proc::short(&u, 100)),
+                None => "Signed in".into(),
             },
         },
         Ok(s) => Check {
             id: "cli",
             label,
             level: Level::Fail,
-            message: s.lines.first().map_or_else(|| "Nicht angemeldet".into(), |l| proc::short(l, MAX_QUOTE)),
+            message: s.lines.first().map_or_else(|| "Not signed in".into(), |l| proc::short(l, MAX_QUOTE)),
         },
         Err(e) => Check { id: "cli", label, level: Level::Fail, message: e },
     }
@@ -248,11 +248,11 @@ mod tests {
     fn explains_host_key_refusals() {
         assert!(host_key_message("git.x.de", "Permission denied (publickey).").is_none());
         let unknown = "No ED25519 host key is known for git.x.de and you have requested strict checking.\nHost key verification failed.";
-        assert!(host_key_message("git.x.de", unknown).unwrap().contains("noch unbekannt"));
+        assert!(host_key_message("git.x.de", unknown).unwrap().contains("not known yet"));
         let pinned = host_key_message("github.com", &unknown.replace("git.x.de", "github.com")).unwrap();
-        assert!(pinned.contains("nicht der veröffentlichte") && !pinned.contains("ssh -T"), "{pinned}");
+        assert!(pinned.contains("not the published one") && !pinned.contains("ssh -T"), "{pinned}");
         let changed = "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.";
-        assert!(host_key_message("git.x.de", changed).unwrap().contains("passt nicht"));
+        assert!(host_key_message("git.x.de", changed).unwrap().contains("does not match"));
     }
 
     #[test]

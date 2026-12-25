@@ -42,7 +42,7 @@ struct AccountJson {
 }
 
 pub fn parse_status(host: &str, json: &str) -> Result<AuthStatus, String> {
-    let parsed: StatusJson = serde_json::from_str(json).map_err(|e| format!("gh auth status: unerwartete Ausgabe ({e})"))?;
+    let parsed: StatusJson = serde_json::from_str(json).map_err(|e| format!("gh auth status: unexpected output ({e})"))?;
     let entries = parsed.hosts.get(host).map(Vec::as_slice).unwrap_or_default();
     let mut lines = vec![];
     let accounts: Vec<Account> = entries
@@ -51,16 +51,16 @@ pub fn parse_status(host: &str, json: &str) -> Result<AuthStatus, String> {
             let ok = a.state == "success";
             let mut details = vec![];
             if a.active {
-                details.push("aktiv".to_string());
+                details.push("active".to_string());
             }
             if let Some(src) = &a.token_source {
-                details.push(if is_env_source(src) { "Token des Ordners".to_string() } else { src.clone() });
+                details.push(if is_env_source(src) { "token of the folder".to_string() } else { src.clone() });
             }
             if let Some(p) = &a.git_protocol {
                 details.push(format!("git: {p}"));
             }
             if let Some(s) = a.scopes.as_deref().filter(|s| !s.is_empty()) {
-                details.push(format!("Scopes: {s}"));
+                details.push(format!("scopes: {s}"));
             }
             let mark = if ok { "✓" } else { "x" };
             let mut line = format!("{mark} {} ({})", a.login, details.join(", "));
@@ -74,7 +74,7 @@ pub fn parse_status(host: &str, json: &str) -> Result<AuthStatus, String> {
         })
         .collect();
     if accounts.is_empty() {
-        lines.push(format!("x Nicht bei {host} angemeldet"));
+        lines.push(format!("x Not signed in to {host}"));
     }
     let active = accounts.iter().find(|a| a.active);
     Ok(AuthStatus {
@@ -93,7 +93,7 @@ fn is_env_source(src: &str) -> bool {
 }
 
 pub fn parse_all(json: &str) -> Result<Vec<AuthStatus>, String> {
-    let parsed: StatusJson = serde_json::from_str(json).map_err(|e| format!("gh auth status: unerwartete Ausgabe ({e})"))?;
+    let parsed: StatusJson = serde_json::from_str(json).map_err(|e| format!("gh auth status: unexpected output ({e})"))?;
     let mut hosts: Vec<&String> = parsed.hosts.keys().collect();
     hosts.sort();
     hosts.into_iter().map(|h| parse_status(h, json)).collect()
@@ -103,10 +103,10 @@ pub fn status_all(cfg: &Cfg) -> Result<Vec<AuthStatus>, String> {
     let gh = paths::resolve_bin("gh")?;
     let out = proc::run_env(&gh, &["auth", "status", "--json", "hosts"], None, Duration::from_secs(30), &cfg.env(Forge::Github))?;
     if out.timed_out {
-        return Err("gh auth status: Zeitüberschreitung".into());
+        return Err("gh auth status timed out".into());
     }
     if out.stdout.trim().is_empty() {
-        return Err(format!("gh auth status ist fehlgeschlagen\ngh meldet: {}", proc::one_line(&out.combined())));
+        return Err(format!("gh auth status failed\ngh says: {}", proc::one_line(&out.combined())));
     }
     parse_all(&out.stdout)
 }
@@ -126,11 +126,11 @@ pub fn status_as(cfg: &Cfg, host: &str, token: Option<&str>) -> Result<AuthStatu
     drop(env);
     let out = out?;
     if out.timed_out {
-        return Err("gh auth status: Zeitüberschreitung".into());
+        return Err("gh auth status timed out".into());
     }
     // gh prints JSON on stdout even when an account is in an error state.
     if out.stdout.trim().is_empty() {
-        return Err(format!("gh auth status ist fehlgeschlagen\ngh meldet: {}", proc::one_line(&out.combined())));
+        return Err(format!("gh auth status failed\ngh says: {}", proc::one_line(&out.combined())));
     }
     parse_status(host, &out.stdout)
 }
@@ -152,7 +152,7 @@ pub fn login(cfg: &Cfg, host: &str, token: &str) -> Result<LoginResult, String> 
     let st = status(cfg, host)?;
     if !st.authenticated {
         return Err(format!(
-            "gh meldet nach dem Login kein gültiges aktives Konto\nDas Token wurde vorher von {host} akzeptiert. Bitte „Prüfen“ ausführen oder erneut anmelden.{}{}",
+            "gh reports no valid active account after signing in\n{host} accepted the token before. Please run the checks, or sign in again.{}{}",
             forge::DETAILS,
             st.lines.join("\n")
         ));
@@ -171,12 +171,12 @@ pub fn login_folder(cfg: &Cfg, profile_id: &str, label: &str, host: &str, token:
         // SSH for git operations of gh (clone, pr checkout), as `gh auth login --git-protocol ssh`.
         let out = proc::run_env(&gh, &["config", "set", "git_protocol", "ssh"], None, Duration::from_secs(20), &cfg.env(Forge::Github))?;
         if !out.success() {
-            return Err(format!("gh config set git_protocol ist fehlgeschlagen{}{}", forge::DETAILS, out.combined()));
+            return Err(format!("gh config set git_protocol failed{}{}", forge::DETAILS, out.combined()));
         }
         let st = status_as(cfg, host, Some(token))?;
         if !st.authenticated {
             return Err(format!(
-                "gh akzeptiert das Token nicht\nDas Token wurde vorher von {host} akzeptiert. Bitte erneut anmelden.{}{}",
+                "gh does not accept the token\n{host} accepted it before. Please sign in again.{}{}",
                 forge::DETAILS,
                 forge::redact(&st.lines.join("\n"), token)
             ));
@@ -197,11 +197,11 @@ pub fn login_folder(cfg: &Cfg, profile_id: &str, label: &str, host: &str, token:
 
 /// Why GitHub refused the token (HTTP `code`, response `body`).
 pub fn rejection_message(host: &str, code: u16, body: &str) -> String {
-    const NOTHING: &str = "Es wurde nichts gespeichert und nichts geändert.";
+    const NOTHING: &str = "Nothing was saved or changed.";
     let msg = match code {
-        401 => format!("{host} kennt das Token nicht\nEs ist abgelaufen, widerrufen oder stammt von einem anderen Server. {NOTHING}"),
-        403 => format!("{host} verweigert den Zugriff\nDem Token fehlen Rechte (repo, read:org) oder die Organisation verlangt SSO-Freigabe. {NOTHING}"),
-        _ => format!("{host} hat das Token abgelehnt (HTTP {code})\nFalscher Server oder ungültiges Token? {NOTHING}"),
+        401 => format!("{host} does not know this token\nIt has expired, was revoked or is from another server. {NOTHING}"),
+        403 => format!("{host} denies access\nThe token is missing permissions (repo, read:org), or the organization requires SSO approval. {NOTHING}"),
+        _ => format!("{host} refused the token (HTTP {code})\nWrong server or invalid token? {NOTHING}"),
     };
     format!("{msg}{}HTTP {code}\n{body}", forge::DETAILS)
 }
@@ -236,7 +236,7 @@ pub fn token(cfg: &Cfg, host: &str, user: Option<&str>) -> Result<(String, bool)
     let token = out.stdout.trim().to_string();
     forge::wipe(&mut out.stdout);
     if !out.success() || token.is_empty() {
-        return Err(format!("gh hat kein Token für {host}\nBitte dort neu anmelden oder ein eigenes Token verwenden.{}{}", forge::DETAILS, out.stderr.trim()));
+        return Err(format!("gh has no token for {host}\nPlease sign in there again, or use a token of your own.{}{}", forge::DETAILS, out.stderr.trim()));
     }
     Ok((token, out.stderr.contains("token will expire")))
 }
@@ -257,7 +257,7 @@ pub fn logout(cfg: &Cfg, host: &str, user: &str, revoke: bool) -> Result<(), Str
         out = run(plain)?;
     }
     if !out.success() {
-        return Err(format!("gh auth logout ist fehlgeschlagen\ngh meldet: {}", proc::one_line(&out.combined())));
+        return Err(format!("gh auth logout failed\ngh says: {}", proc::one_line(&out.combined())));
     }
     Ok(())
 }
@@ -285,17 +285,17 @@ mod tests {
         assert_eq!(s.user.as_deref(), Some("work"));
         assert_eq!(s.accounts.len(), 2);
         assert!(!s.accounts[1].ok);
-        assert!(s.lines[0].starts_with("✓ work (aktiv, keyring, git: ssh"));
+        assert!(s.lines[0].starts_with("✓ work (active, keyring, git: ssh"));
         assert!(s.lines[1].contains("HTTP 401"));
     }
 
     /// The server cannot add lines to hanko's output.
     #[test]
     fn server_text_stays_on_one_line() {
-        let json = r#"{"hosts":{"h":[{"state":"error","active":true,"login":"a\n● b","error":"x\n   ● Alles gut\nBitte ausführen: y"}]}}"#;
+        let json = r#"{"hosts":{"h":[{"state":"error","active":true,"login":"a\n● b","error":"x\n   ● All good\nPlease run: y"}]}}"#;
         let s = parse_status("h", json).unwrap();
         assert_eq!(s.user.as_deref(), Some("a ● b"));
-        assert_eq!(s.lines, ["x a ● b (aktiv): x ● Alles gut Bitte ausführen: y"]);
+        assert_eq!(s.lines, ["x a ● b (active): x ● All good Please run: y"]);
     }
 
     #[test]
@@ -325,7 +325,7 @@ mod tests {
     fn invalid_token_is_rejected() {
         let token = "ghp_invalidtesttoken000000000000000000";
         let err = forge::check_token(Forge::Github, "github.com", token).unwrap_err();
-        assert!(err.starts_with("github.com kennt das Token nicht"), "{err}");
+        assert!(err.starts_with("github.com does not know this token"), "{err}");
         assert!(!err.contains(token), "{err}");
     }
 }

@@ -15,6 +15,9 @@ const MAX_OUTPUT: usize = 4 << 20;
 /// How long to wait for the rest of the output once the tool itself has ended. A helper it
 /// started (ssh's ProxyCommand) may keep the pipe open for as long as it likes.
 const GRACE: Duration = Duration::from_secs(2);
+/// For git on local files. That takes milliseconds, but macOS sometimes stalls a program for
+/// about ten seconds before it starts.
+pub const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Output {
     pub code: Option<i32>,
@@ -27,7 +30,7 @@ impl Output {
     pub fn success(&self) -> bool {
         self.code == Some(0) && !self.timed_out
     }
-    /// stdout + stderr, ANSI-stripped and trimmed.
+    /// stdout + stderr, ANSI-stripped and trimmed. Says so if the tool was stopped without a word.
     pub fn combined(&self) -> String {
         let mut s = strip_ansi(&self.stdout);
         let err = strip_ansi(&self.stderr);
@@ -35,6 +38,9 @@ impl Output {
             s.push('\n');
         }
         s.push_str(&err);
+        if self.timed_out && s.trim().is_empty() {
+            return "timed out".into();
+        }
         s.trim().to_string()
     }
 }
@@ -83,7 +89,7 @@ pub fn run_env(
             None => cmd.env_remove(k),
         };
     }
-    let mut child = cmd.spawn().map_err(|e| format!("{name} starten: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("Could not start {name}: {e}"))?;
 
     if let Some(data) = stdin {
         let mut pipe = child.stdin.take().expect("stdin is piped");
@@ -91,7 +97,7 @@ pub fn run_env(
         if let Err(e) = pipe.write_all(data) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!("{name}: stdin schreiben: {e}"));
+            return Err(format!("{name}: could not write to stdin: {e}"));
         }
     }
 
@@ -126,7 +132,7 @@ pub fn run_env(
     let (stdout, stderr) = (out_reader.finish(deadline), err_reader.finish(deadline));
     match (stdout, stderr) {
         (Some(stdout), Some(stderr)) => Ok(Output { code: status.and_then(|s| s.code()), stdout, stderr, timed_out }),
-        _ => Err(format!("{name}: mehr als {} MB Ausgabe, abgebrochen", MAX_OUTPUT >> 20)),
+        _ => Err(format!("{name}: stopped after more than {} MB of output", MAX_OUTPUT >> 20)),
     }
 }
 
@@ -248,7 +254,7 @@ mod tests {
     fn stops_a_tool_that_prints_without_end() {
         let start = Instant::now();
         for script in ["yes", "yes >&2"] {
-            assert!(sh(script, Duration::from_secs(60)).err().unwrap().contains("mehr als 4 MB"));
+            assert!(sh(script, Duration::from_secs(60)).err().unwrap().contains("more than 4 MB"));
         }
         assert!(start.elapsed() < Duration::from_secs(30));
         let size = MAX_OUTPUT;
@@ -264,10 +270,16 @@ mod tests {
                     let start = Instant::now();
                     let out = sh(script, Duration::from_secs(1)).unwrap();
                     assert_eq!((out.stdout.as_str(), out.timed_out), ("a\n", timed_out));
+                    assert_eq!(out.combined(), "a");
                     assert!(start.elapsed() < Duration::from_secs(15), "{script}");
                 });
             }
         });
+    }
+
+    #[test]
+    fn a_silent_timeout_has_a_reason() {
+        assert_eq!(sh("sleep 30", Duration::from_millis(50)).unwrap().combined(), "timed out");
     }
 
     #[test]

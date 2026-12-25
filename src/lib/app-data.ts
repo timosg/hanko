@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorText, type AuthStatus, type ForgeAccounts, type GitOverview, type ProfileView, type Update, type WrapperStatus } from "@/api";
 import type { DotState } from "@/components/status-dot";
+import { shellArg } from "@/lib/names";
 
 /** Per folder: its glab/gh login, `"error"` if the check failed. Missing = still checking. */
 export type FolderAuth = Record<string, AuthStatus | "error">;
@@ -51,7 +52,7 @@ export function useAppData() {
       return list;
     } catch (e) {
       setProfilesError(errorText(e));
-      toast.error("Profile konnten nicht geladen werden", { description: errorText(e) });
+      toast.error("Could not load your folders", { description: errorText(e) });
       return [];
     } finally {
       setLoaded(true);
@@ -64,7 +65,7 @@ export function useAppData() {
       setOverviewError(null);
     } catch (e) {
       setOverviewError(errorText(e));
-      toast.error("~/.gitconfig konnte nicht gelesen werden", { description: errorText(e) });
+      toast.error("Could not read ~/.gitconfig", { description: errorText(e) });
     }
   }, []);
 
@@ -72,7 +73,7 @@ export function useAppData() {
     try {
       setGlobals(await api.globalLogins());
     } catch (e) {
-      toast.error("Globale Anmeldungen konnten nicht geprüft werden", { description: errorText(e) });
+      toast.error("Could not check the global sign-ins", { description: errorText(e) });
     }
   }, []);
 
@@ -99,14 +100,14 @@ export function useAppData() {
       reloadAuth(list.value);
     } else {
       setProfilesError(errorText(list.reason));
-      toast.error("Profile konnten nicht geladen werden", { description: errorText(list.reason) });
+      toast.error("Could not load your folders", { description: errorText(list.reason) });
     }
     if (ov.status === "fulfilled") {
       setOverview(ov.value);
       setOverviewError(null);
     } else {
       setOverviewError(errorText(ov.reason));
-      toast.error("~/.gitconfig konnte nicht gelesen werden", { description: errorText(ov.reason) });
+      toast.error("Could not read ~/.gitconfig", { description: errorText(ov.reason) });
     }
   }, [reloadAuth]);
 
@@ -114,15 +115,15 @@ export function useAppData() {
   const syncCompanions = useCallback(async () => {
     try {
       const r = await api.syncCompanions();
-      for (const c of r.assigned) toast.success(`mate-Companion gehört jetzt zu „${c.folder}“`, { description: `${c.path}\nAufheben: hanko unlink ${c.path}` });
+      for (const c of r.assigned) toast.success(`mate companion now belongs to “${c.folder}”`, { description: `${c.path}\nTo undo: hanko unlink ${shellArg(c.path)}` });
       for (const c of r.released)
-        toast.warning("mate-Companion passt zu mehreren Ordnern", {
-          description: `${c.path} nutzt wieder deine Standard-Identität. Zuordnen: hanko link <ordner> ${c.path} (${c.candidates.join(", ")})`,
+        toast.warning("mate companion fits several folders", {
+          description: `${c.path} uses your default identity again. To link it: hanko link <folder> ${shellArg(c.path)} (${c.candidates.join(", ")})`,
         });
-      for (const c of r.failed) toast.warning("mate-Companion nicht zugeordnet", { description: `${c.path}: ${c.error}` });
+      for (const c of r.failed) toast.warning("Could not link mate companion", { description: `${c.path}: ${c.error}` });
       if (r.assigned.length + r.released.length > 0) await loadProfiles();
     } catch (e) {
-      toast.warning("mate-Companions nicht geprüft", { description: errorText(e) });
+      toast.warning("Could not check mate companions", { description: errorText(e) });
     }
   }, [loadProfiles]);
 

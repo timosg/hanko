@@ -40,16 +40,16 @@ export function TokenHelp({ forge, host }: { forge: Forge; host: string }) {
         className="inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline"
         onClick={() => run(() => api.openTokenPage(forge, host))}
       >
-        Token auf {host} erstellen <ArrowUpRightIcon className="size-3" />
+        Create a token on {host} <ArrowUpRightIcon className="size-3" />
       </button>{" "}
       {forge === "gitlab" ? (
         <>
-          (klassisches Token, Rechte: {info.scopes.join(", ")}). Es geht direkt an {info.cli} und landet im macOS-Schlüsselbund, hanko speichert es nicht. Die Anmeldung gilt nur in diesem Ordner.
+          (legacy token, scopes: {info.scopes.join(", ")}). It goes straight to {info.cli} and into the macOS keychain. hanko does not store it. The sign-in applies only in this folder.
         </>
       ) : (
         <>
-          (Rechte: {info.scopes.join(", ")}; ein fine-grained Token für eine Organisation geht auch). Es landet in einem eigenen Eintrag im macOS-Schlüsselbund, nur für
-          diesen Ordner. So kann jeder Ordner ein eigenes Token haben, etwa eines pro Organisation.
+          (scopes: {info.scopes.join(", ")}; a fine-grained token for an organization works too). It gets its own entry in the macOS keychain, only for this
+          folder. So every folder can have its own token, for example one per organization.
         </>
       )}
     </Muted>
@@ -58,15 +58,15 @@ export function TokenHelp({ forge, host }: { forge: Forge; host: string }) {
 
 /** Toast after a folder login, naming global logins that were removed on the way. */
 export function loginToast(host: string, res: FolderLogin) {
-  toast.success(`Bei ${host} angemeldet${res.status.user ? ` als ${res.status.user}` : ""}`, {
+  toast.success(`Signed in to ${host}${res.status.user ? ` as ${res.status.user}` : ""}`, {
     description: res.removedGlobal.length
-      ? `Gilt nur in diesem Ordner. Die globale Anmeldung (${res.removedGlobal.join(", ")}) wurde entfernt.`
-      : "Gilt nur in diesem Ordner.",
+      ? `Applies only in this folder. The global sign-in (${res.removedGlobal.join(", ")}) was removed.`
+      : "Applies only in this folder.",
   });
   if (res.warning) toast.warning(res.warning);
 }
 
-/** Token field plus "Anmelden" for one folder; reports the new status. */
+/** Token field plus "Sign in" for one folder; reports the new status. */
 export function TokenForm(props: {
   profileId: string;
   forge: Forge;
@@ -90,7 +90,7 @@ export function TokenForm(props: {
     if (!input) return;
     const token = input.value;
     input.value = "";
-    if (!token.trim()) return toast.error("Bitte ein Token einfügen");
+    if (!token.trim()) return toast.error("Please paste a token");
     setBusy(true);
     props.onBusyChange?.(true);
     setError(null);
@@ -99,7 +99,7 @@ export function TokenForm(props: {
       loginToast(props.host, res);
       props.onLoggedIn(res.status);
     } catch (err) {
-      setError(parseError(errorText(err), "Anmeldung fehlgeschlagen"));
+      setError(parseError(errorText(err), "Could not sign in"));
     } finally {
       setBusy(false);
       props.onBusyChange?.(false);
@@ -111,11 +111,11 @@ export function TokenForm(props: {
       <form onSubmit={submit} className="flex flex-wrap gap-1.5">
         <TokenInput ref={ref} forge={props.forge} autoFocus={props.autoFocus} />
         <Button type="submit" size="sm" disabled={busy}>
-          {busy && <Spinner />} Anmelden
+          {busy && <Spinner />} Sign in
         </Button>
         {props.onCancel && (
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={props.onCancel}>
-            Abbrechen
+            Cancel
           </Button>
         )}
       </form>

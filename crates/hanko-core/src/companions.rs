@@ -203,9 +203,9 @@ impl Survey {
 impl Hanko {
     fn companion_state(&self) -> Result<State, String> {
         match fs::read_to_string(self.data_dir.join(STATE)) {
-            Ok(s) => serde_json::from_str(&s).map_err(|e| format!("{STATE} ist ungültig: {e}")),
+            Ok(s) => serde_json::from_str(&s).map_err(|e| format!("{STATE} is not valid: {e}")),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
-            Err(e) => Err(format!("{STATE} lesen: {e}")),
+            Err(e) => Err(format!("Could not read {STATE}: {e}")),
         }
     }
 
@@ -305,7 +305,7 @@ impl Hanko {
                 path,
             }
         });
-        Ok(list.filter(|c| profiles::is_safe_path(&c.path)).collect())
+        Ok(list.filter(|c| profiles::is_safe_dir(&c.path)).collect())
     }
 
     /// Name, e-mail or SSH command in the repo come from a rule of the user's own. git itself
@@ -471,16 +471,16 @@ impl Hanko {
         // git compares its rules with the real path, so `<repo>/.mate/companion` has to be resolved.
         // Folder names may come from a foreign repo, line breaks included.
         let shown = |p: &Path| proc::one_line(&p.to_string_lossy());
-        let real = self.normalize_dir(path).filter(|p| p.is_dir()).ok_or_else(|| format!("Kein Ordner: {}", shown(path)))?;
+        let real = self.normalize_dir(path).filter(|p| p.is_dir()).ok_or_else(|| format!("Not a folder: {}", shown(path)))?;
         if self.normalize_dir(&self.home).is_some_and(|h| h.starts_with(&real)) {
-            return Err(format!("{} enthält dein ganzes Home-Verzeichnis", shown(&real)));
+            return Err(format!("{} contains your whole home folder", shown(&real)));
         }
         // The link may have come with a cloned repo and lead anywhere, e.g. to all of `~/code` or
         // to another repo of the user. So the user has to name the real folder.
         let typed = paths::expand_tilde_with(&path.to_string_lossy(), &self.home)?;
         if let Some(link) = symlink_in(&typed, &self.home) {
             return Err(format!(
-                "{} führt über einen Link zu {}\nDer Link kann aus einem fremden Repo stammen ({}). Wenn du diesen Ordner meinst, gib ihn direkt an.",
+                "{} leads to {} through a link\nThe link may come from someone else’s repo ({}). If you mean that folder, enter it directly.",
                 shown(path),
                 proc::one_line(&self.stored_dir(&real)),
                 shown(&link)
@@ -488,7 +488,7 @@ impl Hanko {
         }
         // A rule for it would never match: git goes by the main repo's folder.
         if real.join(".git").exists() && own_git_dir(&real).is_none() {
-            return Err(format!("{} ist ein Worktree oder Submodul\nDafür gilt automatisch der Ordner des Haupt-Repos. Ordne bei Bedarf das Haupt-Repo zu.", shown(&real)));
+            return Err(format!("{} is a worktree or submodule\nThe folder of its main repo applies automatically. Link the main repo if you need to.", shown(&real)));
         }
         let dir = self.stored_dir(&real);
         let mut result = self.locked(|| {
@@ -496,7 +496,7 @@ impl Hanko {
             let auto = self.companion_state()?.auto.contains(&dir);
             if p.directories().any(|d| self.is_same_dir(&real, d)) {
                 if !auto {
-                    return Err(format!("{dir} gehört schon zu „{}“", p.name));
+                    return Err(format!("{dir} already belongs to “{}”", p.name));
                 }
                 self.update_state(|s| s.auto.retain(|d| *d != dir))?;
                 return self.save_locked(p);
@@ -526,7 +526,7 @@ impl Hanko {
             && let Some(git) = self.git_dir(&real).filter(|g| !g.starts_with(&real))
         {
             let root = if git.ends_with(".git") { git.parent().unwrap_or(&git) } else { &git };
-            let note = format!("{dir} liegt im Repo {}\nCommits in diesem Repo behalten ihre bisherige Identität. Soll sie wechseln, ordne das ganze Repo zu.", self.stored_dir(root));
+            let note = format!("{dir} is inside the repo {}\nCommits in this repo keep their current identity. To change it, link the whole repo.", self.stored_dir(root));
             result.warning = Some(result.warning.map_or(note.clone(), |w| format!("{w}\n{note}")));
         }
         Ok(result)
@@ -535,13 +535,13 @@ impl Hanko {
     /// Undoes a link. For a companion this also keeps hanko from assigning it again, even if it
     /// has no folder right now. Works for a folder that no longer exists on disk, too.
     pub fn unlink(&self, path: &Path) -> Result<Unlinked, String> {
-        let real = self.normalize_dir(path).ok_or_else(|| format!("Kein Ordner: {}", path.display()))?;
+        let real = self.normalize_dir(path).ok_or_else(|| format!("Not a folder: {}", path.display()))?;
         let dir = self.stored_dir(&real);
         self.locked(|| {
             let from: Option<Profile> = self.store.load()?.into_iter().find(|p| p.linked.iter().any(|d| self.is_same_dir(&real, d)));
             let companion = self.is_registered(&real) || self.companion_state()?.auto.contains(&dir);
             if from.is_none() && !companion {
-                return Err(format!("{dir} ist keinem Ordner zusätzlich zugeordnet"));
+                return Err(format!("{dir} is not linked to any folder"));
             }
             let folder = from.as_ref().map(|p| p.name.clone());
             if let Some(mut p) = from {

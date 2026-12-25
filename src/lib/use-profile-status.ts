@@ -69,14 +69,14 @@ export function useProfileStatus(profile: ProfileView) {
     setAuthState(null);
     setAuthError(null);
   }, [id, forge, forgeHost]);
-  // Check again on every reload of the profile (e.g. "Alles neu prüfen").
+  // Check again on every reload of the profile (e.g. "Check everything again").
   useEffect(() => {
     refreshAuth();
   }, [refreshAuth, profile]);
   useEffect(() => setReport(null), [id]);
 
   const runChecks = useCallback(async () => {
-    const r = await check.run(() => api.runChecks(id), "Check fehlgeschlagen");
+    const r = await check.run(() => api.runChecks(id), "Check failed");
     if (r) setReport(r);
     return r;
   }, [check, id]);

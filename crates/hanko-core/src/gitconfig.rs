@@ -8,10 +8,9 @@
 //! or of an adopted native file is preceded by a timestamped backup.
 
 use crate::{fsutil, native, proc};
-use crate::profiles::Profile;
+use crate::profiles::{self, Profile};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 pub const BEGIN: &str = "# >>> hanko >>>";
 pub const END: &str = "# <<< hanko <<<";
@@ -49,13 +48,19 @@ pub fn render_profile_config(p: &Profile) -> String {
     s
 }
 
+/// One rule as hanko writes it. The path is quoted only if it needs to be.
+fn render_rule(dir: &str, path: &str) -> String {
+    let path = if profiles::is_safe_path(path) { path.to_string() } else { quote(path) };
+    format!("[includeIf \"gitdir:{dir}\"]\n    path = {path}\n")
+}
+
 pub fn render_block(entries: &[(String, String)]) -> String {
     let mut sorted: Vec<_> = entries.to_vec();
     // More specific (longer) directories last, so they win on nested folders.
     sorted.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then_with(|| a.0.cmp(&b.0)));
     let mut s = format!("{BEGIN}\n");
     for (dir, path) in &sorted {
-        s.push_str(&format!("[includeIf \"gitdir:{dir}\"]\n    path = {path}\n"));
+        s.push_str(&render_rule(dir, path));
     }
     s.push_str(END);
     s.push('\n');
@@ -72,17 +77,17 @@ fn find_block(content: &str) -> Result<Option<(usize, usize)>, String> {
         let trimmed = line.trim_end_matches(['\n', '\r']);
         if is_begin(trimmed) {
             if begin.is_some() || found.is_some() {
-                return Err("~/.gitconfig enthält den Marker-Block mehrfach; bitte manuell bereinigen".into());
+                return Err("~/.gitconfig contains the hanko block more than once. Please clean it up by hand.".into());
             }
             begin = Some(offset);
         } else if is_end(trimmed) {
-            let b = begin.take().ok_or("~/.gitconfig: Endmarker ohne Startmarker")?;
+            let b = begin.take().ok_or("~/.gitconfig: end marker without a start marker")?;
             found = Some((b, offset + line.len()));
         }
         offset += line.len();
     }
     if begin.is_some() {
-        return Err("~/.gitconfig: Startmarker ohne Endmarker".into());
+        return Err("~/.gitconfig: start marker without an end marker".into());
     }
     Ok(found)
 }
@@ -108,7 +113,7 @@ pub fn release_in(content: &str, entries: &[(String, String)], dir: &str, path: 
     };
     let (before, after) = updated.split_at(at);
     let newline = if before.is_empty() || before.ends_with('\n') { "" } else { "\n" };
-    Ok(format!("{before}{newline}[includeIf \"gitdir:{dir}\"]\n    path = {path}\n{after}"))
+    Ok(format!("{before}{newline}{}{after}", render_rule(dir, path)))
 }
 
 /// Two `gitdir:` rules for nested folders in the wrong order: git takes the last matching
@@ -123,12 +128,12 @@ pub struct Conflict {
 
 impl Conflict {
     fn message(&self) -> String {
-        let (own, side) = if self.loser_managed { (&self.winner, "über") } else { (&self.loser, "unter") };
+        let (own, side) = if self.loser_managed { (&self.winner, "above") } else { (&self.loser, "below") };
         format!(
-            "Deine eigene Regel für {own} in ~/.gitconfig verträgt sich nicht damit\n\
-             Git nimmt die letzte passende Regel: In {} würde dann die Identität von {} gelten. \
-             Bitte zuerst {own} mit hanko bearbeiten (`hanko adopt {own}`) oder die Regel von Hand {side} den hanko-Block verschieben.",
-            self.loser, self.winner
+            "Your own rule for {own} in ~/.gitconfig conflicts with this\n\
+             Git uses the last matching rule, so {} would get the identity of {}. \
+             Please let hanko take over {own} first (`hanko adopt {}`), or move the rule {side} the hanko block by hand.",
+            self.loser, self.winner, crate::paths::shell_arg(own)
         )
     }
 }
@@ -199,7 +204,7 @@ fn mask_block(content: &str) -> (String, Option<String>) {
 fn unmask_block(edited: &str, block: Option<&str>) -> Result<String, String> {
     let Some(block) = block else { return Ok(edited.to_string()) };
     if edited.matches(BLOCK_PLACEHOLDER).count() != 1 {
-        return Err("~/.gitconfig: der hanko-Block ließ sich beim Entfernen der Regel nicht erhalten. Es wurde nichts geändert.".into());
+        return Err("~/.gitconfig: the hanko block could not be kept while removing the rule. Nothing was changed.".into());
     }
     Ok(edited.replacen(BLOCK_PLACEHOLDER, block, 1))
 }
@@ -218,11 +223,11 @@ impl ScratchFile {
             match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
                 Ok(mut f) => {
                     let scratch = ScratchFile(path);
-                    f.write_all(contents.as_bytes()).map_err(|e| format!("Arbeitskopie von ~/.gitconfig schreiben: {e}"))?;
+                    f.write_all(contents.as_bytes()).map_err(|e| format!("Could not write the working copy of ~/.gitconfig: {e}"))?;
                     return Ok(scratch);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(format!("Arbeitskopie von ~/.gitconfig anlegen: {e}")),
+                Err(e) => return Err(format!("Could not create the working copy of ~/.gitconfig: {e}")),
             }
         }
     }
@@ -253,7 +258,7 @@ pub fn backup_file(file: &Path) -> Result<PathBuf, String> {
         target = file.with_file_name(format!("{name}.bak-{s}-{n}"));
         n += 1;
     }
-    fs::copy(file, &target).map_err(|e| format!("Backup {} anlegen: {e}", target.display()))?;
+    fs::copy(file, &target).map_err(|e| format!("Could not create the backup {}: {e}", target.display()))?;
     Ok(target)
 }
 
@@ -264,8 +269,8 @@ fn git_set(file: &Path, changes: &[(&str, Option<String>)]) -> Result<(), String
     let f = file.to_string_lossy();
     for (key, value) in changes {
         let out = match value {
-            Some(v) => proc::run(&git, &["config", "--file", &f, key, v], None, Duration::from_secs(10))?,
-            None => proc::run(&git, &["config", "--file", &f, "--unset-all", key], None, Duration::from_secs(10))?,
+            Some(v) => proc::run(&git, &["config", "--file", &f, key, v], None, proc::GIT_TIMEOUT)?,
+            None => proc::run(&git, &["config", "--file", &f, "--unset-all", key], None, proc::GIT_TIMEOUT)?,
         };
         // Exit 5: key to unset did not exist.
         if !out.success() && !(value.is_none() && out.code == Some(5)) {
@@ -302,7 +307,7 @@ impl GitConfigPaths {
         match fs::read_to_string(self.gitconfig_target()) {
             Ok(s) => Ok(Some(s)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(format!("~/.gitconfig lesen: {e}")),
+            Err(e) => Err(format!("Could not read ~/.gitconfig: {e}")),
         }
     }
 
@@ -369,7 +374,7 @@ impl GitConfigPaths {
         if p.config_file.is_none() || Self::is_managed_file(&path) {
             if path.exists() && !Self::is_managed_file(&path) {
                 return Err(format!(
-                    "{} existiert schon und wird nicht von dieser App verwaltet. Bitte umbenennen oder löschen.",
+                    "{} already exists and is not managed by hanko. Please rename or delete it.",
                     path.display()
                 ));
             }
@@ -397,7 +402,7 @@ impl GitConfigPaths {
             (Some(k), _) => {
                 let cmd = with_ssh_key(current.ssh_command.as_deref().unwrap_or_default(), k).ok_or_else(|| {
                     format!(
-                        "Der SSH-Befehl in {} lässt sich nicht ändern\nhanko kann den Schlüssel darin nicht sicher austauschen, ohne deine eigenen Optionen zu verlieren. Bitte core.sshCommand dort selbst anpassen.",
+                        "The SSH command in {} cannot be changed\nhanko cannot safely replace the key in it without losing your own options. Please edit core.sshCommand there yourself.",
                         path.display()
                     )
                 })?;
@@ -423,7 +428,7 @@ impl GitConfigPaths {
     pub fn remove_managed_file(&self, p: &Profile) -> Result<(), String> {
         let path = self.identity_file(p)?;
         if Self::is_managed_file(&path) {
-            fs::remove_file(&path).map_err(|e| format!("{} löschen: {e}", path.display()))?;
+            fs::remove_file(&path).map_err(|e| format!("Could not delete {}: {e}", path.display()))?;
         }
         Ok(())
     }
@@ -456,7 +461,7 @@ impl GitConfigPaths {
             // Enclosing and nested folders are both in the block: no single place is right.
             if let Some(c) = self.new_conflicts(&new, &known).first() {
                 return Err(format!(
-                    "{dir} lässt sich noch nicht entfernen\nDeine eigene Regel dafür würde {} überstimmen. Bitte zuerst {} aus hanko entfernen. Es wurde nichts geändert.",
+                    "{dir} cannot be removed yet\nYour own rule for it would override {}. Please remove {} from hanko first. Nothing was changed.",
                     c.loser, c.loser
                 ));
             }
@@ -493,7 +498,7 @@ impl GitConfigPaths {
         let content = self.read_gitconfig()?.unwrap_or_default();
         let matches: Vec<_> = native::parse_rules(&content).into_iter().filter(|r| r.condition == condition).collect();
         if matches.len() != 1 || matches[0].managed {
-            return Err(format!("Regel {condition:?} ist nicht eindeutig außerhalb des App-Blocks"));
+            return Err(format!("There is not exactly one rule {condition:?} outside the hanko block"));
         }
         let target = self.gitconfig_target();
         let (masked, block) = mask_block(&content);
@@ -504,12 +509,12 @@ impl GitConfigPaths {
             &git,
             &["config", "--file", &copy.0.to_string_lossy(), "--remove-section", &section],
             None,
-            Duration::from_secs(10),
+            proc::GIT_TIMEOUT,
         )?;
         if !out.success() {
-            return Err(format!("Regel aus ~/.gitconfig entfernen: {}", out.combined()));
+            return Err(format!("Could not remove the rule from ~/.gitconfig: {}", out.combined()));
         }
-        let edited = fs::read_to_string(&copy.0).map_err(|e| format!("Arbeitskopie von ~/.gitconfig lesen: {e}"))?;
+        let edited = fs::read_to_string(&copy.0).map_err(|e| format!("Could not read the working copy of ~/.gitconfig: {e}"))?;
         let new = unmask_block(&edited, block.as_deref())?;
         fsutil::write_atomic(&target, new.as_bytes())
     }

@@ -46,8 +46,17 @@ In the code, a folder you set up is called a `Profile`. That is where names such
 ## Data model
 
 Folders are stored in `~/Library/Application Support/io.github.timosg.hanko/profiles.json`, without tokens or other secrets.
+The file has a version, so that a later hanko can change its format safely:
+
+```json
+{ "version": 2, "folders": [ … ] }
+```
+
+If the version is newer than hanko knows, hanko changes nothing and asks you to update. Up to 0.4, the file was a bare list. hanko still
+reads that and writes the new format with the next change. hanko 0.4 and older cannot read the new format: they stop with an error.
 
 ```ts
+// one entry of "folders"
 type Profile = {
   id: string; name: string; directory: string;
   gitUserName: string; gitUserEmail: string;

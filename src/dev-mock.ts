@@ -8,22 +8,22 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let profiles: ProfileView[] = [
   {
     id: "1",
-    name: "firma",
-    directory: "~/Documents/code/firma/",
-    gitUserName: "Max Muster",
-    gitUserEmail: "max@example.org",
-    sshKeyPath: "~/.ssh/id_ed25519_firma",
+    name: "work",
+    directory: "~/Documents/code/work/",
+    gitUserName: "Mara Lind",
+    gitUserEmail: "mara@example.org",
+    sshKeyPath: "~/.ssh/id_ed25519_work",
     forge: "gitlab",
     forgeHost: "git.example.org",
     applied: true,
-    profileFile: "~/.gitconfig-firma",
+    profileFile: "~/.gitconfig-work",
   },
   {
     id: "2",
     name: "github",
     directory: "~/Documents/code/github/",
-    gitUserName: "Max Muster",
-    gitUserEmail: "max@users.noreply.github.com",
+    gitUserName: "Mara Lind",
+    gitUserEmail: "mara@users.noreply.github.com",
     sshKeyPath: "~/.ssh/id_ed25519_github",
     forge: "github",
     forgeHost: "github.com",
@@ -32,16 +32,16 @@ let profiles: ProfileView[] = [
   },
   {
     id: "4",
-    name: "konzern",
-    directory: "~/Documents/code/konzern/",
-    gitUserName: "Max Muster",
-    gitUserEmail: "M12345@konzern.example",
-    sshKeyPath: "~/.ssh/id_ed25519_konzern",
+    name: "corp",
+    directory: "~/Documents/code/corp/",
+    gitUserName: "Mara Lind",
+    gitUserEmail: "M12345@corp.example",
+    sshKeyPath: "~/.ssh/id_ed25519_corp",
     forge: "gitlab",
     forgeHost: "gitlab.com",
-    configFile: "~/.config/git/konzern",
+    configFile: "~/.config/git/corp",
     applied: true,
-    profileFile: "~/.config/git/konzern",
+    profileFile: "~/.config/git/corp",
   },
 ];
 
@@ -51,19 +51,19 @@ const auth = (forge: "gitlab" | "github", host: string): AuthStatus =>
         forge,
         host,
         authenticated: true,
-        user: "maxmuster",
+        user: "maralind",
         accounts: [
-          { login: "maxmuster", active: true, ok: true, shared: true },
+          { login: "maralind", active: true, ok: true, shared: true },
           { login: "max-work", active: false, ok: true, shared: true },
         ],
-        lines: ["✓ maxmuster (aktiv, keyring, git: ssh, Scopes: gist, read:org, repo)", "✓ max-work (keyring)"],
+        lines: ["✓ maralind (active, keyring, git: ssh, scopes: gist, read:org, repo)", "✓ max-work (keyring)"],
       }
     : { forge, host, authenticated: false, user: null, accounts: [], lines: [`x ${host} has not been authenticated with glab`] };
 
 // Per-folder logins (profile id -> status) and what is left in the global config.
 const folderAuth: Record<string, AuthStatus> = {};
 let globalHosts: AuthStatus[] = [
-  { forge: "github", host: "github.com", authenticated: true, user: "maxmuster", accounts: [{ login: "maxmuster", active: true, ok: true, shared: true }], lines: [] },
+  { forge: "github", host: "github.com", authenticated: true, user: "maralind", accounts: [{ login: "maralind", active: true, ok: true, shared: true }], lines: [] },
 ];
 let wrapper = { installed: false, shell: false, shellFiles: [] as string[], linkDir: "~/.local/bin", binDir: "~/Library/Application Support/io.github.timosg.hanko/bin" };
 const profileAuth = (id: string): AuthStatus => {
@@ -75,7 +75,7 @@ const profileAuth = (id: string): AuthStatus => {
 
 const overview = (): GitOverview => ({
   gitconfig: "~/.gitconfig",
-  global: { name: "Max Muster", email: "max@privat.example", sshKey: null, sshCommand: null, signingKey: null },
+  global: { name: "Mara Lind", email: "mara@home.example", sshKey: null, sshCommand: null, signingKey: null },
   rules: [
     {
       condition: "hasconfig:remote.*.url:git@github.com:*/**",
@@ -87,22 +87,22 @@ const overview = (): GitOverview => ({
       managed: false,
       line: 8,
       profileId: null,
-      identity: { name: "Max Muster", email: "max@users.noreply.github.com", sshKey: null, sshCommand: null, signingKey: "~/.ssh/id_github.pub" },
+      identity: { name: "Mara Lind", email: "mara@users.noreply.github.com", sshKey: null, sshCommand: null, signingKey: "~/.ssh/id_github.pub" },
       adoptable: false,
       overriddenBy: null,
-      notes: ["Wird nur angezeigt: die App verwaltet nur gitdir-Regeln"],
+      notes: ["Shown only: hanko manages only gitdir rules"],
     },
     ...(profiles.some((p) => p.id === "3") ? [] : [{
-      condition: "gitdir:/Users/max/Documents/code/kunde/",
+      condition: "gitdir:/Users/max/Documents/code/client/",
       kind: "gitdir",
-      directory: "~/Documents/code/kunde/",
-      path: "/Users/max/.config/git/kunde",
-      file: "~/.config/git/kunde",
+      directory: "~/Documents/code/client/",
+      path: "/Users/max/.config/git/client",
+      file: "~/.config/git/client",
       exists: true,
       managed: false,
       line: 14,
       profileId: null,
-      identity: { name: "Max Muster", email: "max@kunde.example", sshKey: "~/.ssh/id_kunde", sshCommand: "ssh -i ~/.ssh/id_kunde", signingKey: null },
+      identity: { name: "Mara Lind", email: "mara@client.example", sshKey: "~/.ssh/id_client", sshCommand: "ssh -i ~/.ssh/id_client", signingKey: null },
       adoptable: true,
       overriddenBy: null,
       notes: [],
@@ -117,10 +117,10 @@ const overview = (): GitOverview => ({
       managed: false,
       line: 17,
       profileId: "2",
-      identity: { name: "Max Muster", email: "max@users.noreply.github.com", sshKey: null, sshCommand: null, signingKey: "~/.ssh/id_github.pub" },
+      identity: { name: "Mara Lind", email: "mara@users.noreply.github.com", sshKey: null, sshCommand: null, signingKey: "~/.ssh/id_github.pub" },
       adoptable: false,
       overriddenBy: null,
-      notes: ["Gleicher Ordner wie Profil „github“; der App-Block steht weiter unten und gewinnt", "~/.config/git/github wird auch von 1 weiteren Regel(n) eingebunden"],
+      notes: ["Same folder as “github” in hanko. The hanko block comes later and wins", "~/.config/git/github is also included by 1 other rule"],
     },
     ...profiles
       .filter((p) => p.applied)
@@ -167,11 +167,11 @@ export function installDevMock() {
         return { assigned: [], released: [], failed: [] };
       case "list_ssh_keys":
         return [
-          { path: "~/.ssh/id_ed25519_firma", comment: "max@example.org" },
+          { path: "~/.ssh/id_ed25519_work", comment: "mara@example.org" },
           { path: "~/.ssh/id_rsa", comment: null },
         ];
       case "ssh_key_exists":
-        return ["~/.ssh/id_ed25519_firma", "~/.ssh/id_rsa", "~/.ssh/id_ed25519_konzern"].includes(a.path);
+        return ["~/.ssh/id_ed25519_work", "~/.ssh/id_rsa", "~/.ssh/id_ed25519_corp"].includes(a.path);
       case "copy_public_key":
       case "generate_ssh_key":
         return "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExample max@example.org";
@@ -185,7 +185,7 @@ export function installDevMock() {
       case "reusable_logins":
         await sleep(900);
         return [
-          { forge: "github", host: "github.com", user: "maxmuster", source: { profileId: "2", user: "maxmuster" }, folder: "github", expires: false },
+          { forge: "github", host: "github.com", user: "maralind", source: { profileId: "2", user: "maralind" }, folder: "github", expires: false },
           { forge: "github", host: "github.com", user: "max-work", source: { profileId: null, user: "max-work" }, folder: null, expires: false },
           { forge: "gitlab", host: "gitlab.com", user: "max", source: { profileId: null, user: "max" }, folder: null, expires: true },
         ];
@@ -208,13 +208,13 @@ export function installDevMock() {
         await sleep(300);
         return {
           gitconfigBlock: true,
-          restoreRules: [["~/Documents/code/konzern/", "~/.config/git/konzern"]],
+          restoreRules: [["~/Documents/code/corp/", "~/.config/git/corp"]],
           managedFiles: profiles.filter((p) => !p.configFile).map((p) => p.profileFile),
           shellBlock: wrapper.shellFiles.length > 0,
           wrapper: wrapper.installed,
           logins: profiles.filter((p) => p.forge).map((p) => ({ folder: p.name, cli: p.forge === "github" ? "gh" : "glab", host: p.forgeHost })),
           dataDir: "~/Library/Application Support/io.github.timosg.hanko",
-          sshKeys: ["~/.ssh/id_ed25519_github", "~/.ssh/id_ed25519_firma"],
+          sshKeys: ["~/.ssh/id_ed25519_github", "~/.ssh/id_ed25519_work"],
         };
       case "uninstall_all": {
         await sleep(800);
@@ -223,15 +223,15 @@ export function installDevMock() {
         wrapper = { ...wrapper, installed: false, shell: false };
         return {
           done: [
-            "hanko-Block aus ~/.gitconfig entfernt",
-            "~/Documents/code/konzern/ nutzt wieder deine eigene Regel mit ~/.config/git/konzern",
-            ...gone.filter((p) => !p.configFile).map((p) => `${p.profileFile} gelöscht`),
-            "Links in ~/.local/bin entfernt",
-            "~/Library/Application Support/io.github.timosg.hanko gelöscht",
+            "Removed the hanko block from ~/.gitconfig",
+            "~/Documents/code/corp/ uses your own rule with ~/.config/git/corp again",
+            ...gone.filter((p) => !p.configFile).map((p) => `Deleted ${p.profileFile}`),
+            "Removed the links in ~/.local/bin",
+            "Deleted ~/Library/Application Support/io.github.timosg.hanko",
           ],
           backups: ["~/.gitconfig.bak-20261221-120000"],
           errors: [],
-          keptSshKeys: ["~/.ssh/id_ed25519_github", "~/.ssh/id_ed25519_firma"],
+          keptSshKeys: ["~/.ssh/id_ed25519_github", "~/.ssh/id_ed25519_work"],
         };
       }
       case "update_hint":
@@ -261,13 +261,13 @@ export function installDevMock() {
         a.host = p.forgeHost;
       }
         // Same shape as glab.rs rejection_message: title, explanation, details.
-        throw `${a.host} lehnt das Token ab: Berechtigung „User: Read“ fehlt
-GitLab meldet, dass dieses Token „User: Read“ nicht hat. glab braucht die Berechtigung, um deinen Benutzernamen zu lesen. hanko hat das Token wieder aus dem Schlüsselbund entfernt.
+        throw `${a.host} refuses the token: the permission “User: Read” is missing
+GitLab says that this token does not have “User: Read”. glab needs the permission to read your user name. Nothing was saved or changed.
 
-Bitte auf ${a.host} unter Zugriffstokens prüfen:
-• Ist „User: Read“ beim Token eingetragen, und zwar für dein Benutzerkonto, nicht nur für eine Gruppe oder ein Projekt?
-• Ist es wirklich dieses Token? Berechtigungen lassen sich nach dem Erstellen nicht mehr ändern.
-• Klappt es weiterhin nicht: ein klassisches Token (Legacy) mit api und write_repository verwenden.
+Please check on ${a.host} under access tokens:
+• Does the token list “User: Read”, for your user account and not only for a group or project?
+• Is it really this token? Permissions cannot be changed after a token is created.
+• If it still does not work, use a classic (legacy) token with api and write_repository.
 
 --- Details ---
 glab auth login:
@@ -281,14 +281,14 @@ x ${a.host}: API call failed: 403`;
       case "adopt_rule": {
         const p: ProfileView = {
           id: "3",
-          name: "kunde",
-          directory: "~/Documents/code/kunde/",
-          gitUserName: "Max Muster",
-          gitUserEmail: "max@kunde.example",
-          sshKeyPath: "~/.ssh/id_kunde",
-          configFile: "~/.config/git/kunde",
+          name: "client",
+          directory: "~/Documents/code/client/",
+          gitUserName: "Mara Lind",
+          gitUserEmail: "mara@client.example",
+          sshKeyPath: "~/.ssh/id_client",
+          configFile: "~/.config/git/client",
           applied: true,
-          profileFile: "~/.config/git/kunde",
+          profileFile: "~/.config/git/client",
         };
         profiles = [...profiles, p];
         return { profile: p, backup: "~/.gitconfig.bak-20261217-101500" };
@@ -301,11 +301,11 @@ x ${a.host}: API call failed: 403`;
         await sleep(900);
         return {
           overall: "fail",
-          testRepo: "/Users/max/Documents/code/firma/beispiel-app",
+          testRepo: "/Users/max/Documents/code/work/example-app",
           checks: [
-            { id: "email", label: "Git-E-Mail", level: "ok", message: "max@example.org ✓" },
-            { id: "ssh", label: "SSH-Verbindung", level: "ok", message: "Welcome to GitLab, @max!" },
-            { id: "cli", label: "glab-Login", level: "fail", message: "x git.example.org has not been authenticated with glab" },
+            { id: "email", label: "Git email", level: "ok", message: "mara@example.org ✓" },
+            { id: "ssh", label: "SSH connection", level: "ok", message: "Welcome to GitLab, @max!" },
+            { id: "cli", label: "glab sign-in", level: "fail", message: "x git.example.org has not been authenticated with glab" },
           ],
         };
     }

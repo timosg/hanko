@@ -12,7 +12,6 @@ use crate::{checks, fsutil, gh, keychain, native, paths, proc, ssh, uninstall};
 use serde::Serialize;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,10 +122,10 @@ impl Hanko {
     /// Runs `f` while holding the exclusive lock on the data folder. Not reentrant: calling a
     /// public method of [`Hanko`] in `f` that locks as well (most do) would hang forever.
     pub(crate) fn locked<T>(&self, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-        fs::create_dir_all(&self.data_dir).map_err(|e| format!("{} anlegen: {e}", self.data_dir.display()))?;
+        fs::create_dir_all(&self.data_dir).map_err(|e| format!("Could not create {}: {e}", self.data_dir.display()))?;
         let path = self.data_dir.join(".lock");
         let file = File::options().create(true).truncate(false).write(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        file.lock().map_err(|e| format!("{} sperren: {e}", path.display()))?;
+        file.lock().map_err(|e| format!("Could not lock {}: {e}", path.display()))?;
         let out = f();
         let _ = file.unlock();
         out
@@ -167,16 +166,17 @@ impl Hanko {
             // Never stands for the whole folder: `hanko rm <companion>` would remove that.
             if let Some(p) = all.iter().find(|p| p.linked.iter().any(is)) {
                 return Err(format!(
-                    "{query} gehört nur zusätzlich zu „{0}“\nZuordnung aufheben: hanko unlink {query}\nDen ganzen Ordner meinst du mit „{0}“.",
-                    p.name
+                    "{query} is only linked to “{0}”\nTo unlink it: hanko unlink {1}\nFor the whole folder, use “{0}”.",
+                    p.name,
+                    paths::shell_arg(query)
                 ));
             }
         }
         let names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
         Err(if names.is_empty() {
-            format!("Kein Ordner „{query}“: hanko verwaltet noch keinen Ordner")
+            format!("No folder “{query}”: hanko does not manage any folders yet")
         } else {
-            format!("Kein Ordner „{query}“. Bekannt sind: {}", names.join(", "))
+            format!("No folder “{query}”. Known folders: {}", names.join(", "))
         })
     }
 
@@ -251,10 +251,10 @@ impl Hanko {
         // Back only if the folder is still at the old server.
         let stayed = result.is_err() && self.store.get(&prev.id).is_ok_and(|p| (p.forge, &p.forge_host) == (prev.forge, &prev.forge_host));
         let host = prev.forge_host.as_deref().unwrap_or_default();
-        let back = if stayed { keychain::store(&prev.id, &format!("hanko: GitHub-Token für {} ({host})", prev.name), &token) } else { Ok(()) };
+        let back = if stayed { keychain::store(&prev.id, &format!("hanko: GitHub token for {} ({host})", prev.name), &token) } else { Ok(()) };
         forge::wipe(&mut token);
         match (result, back) {
-            (Err(e), Err(_)) => Err(with_note(&e, "Das GitHub-Token des Ordners ließ sich dabei nicht wiederherstellen. Bitte neu anmelden.")),
+            (Err(e), Err(_)) => Err(with_note(&e, "The GitHub token of the folder could not be restored. Please sign in again.")),
             (r, _) => r,
         }
     }
@@ -267,7 +267,7 @@ impl Hanko {
             return Ok(None);
         }
         let refuse = |e: String| {
-            format!("Das bisherige GitHub-Token ließ sich nicht löschen\nEs würde sonst an den neuen Server gehen. Der Ordner bleibt beim bisherigen Server.{}{e}", forge::DETAILS)
+            format!("Could not delete the current GitHub token\nIt would go to the new server otherwise. The folder stays with its current server.{}{e}", forge::DETAILS)
         };
         let Some(mut token) = keychain::read(&prev.id).map_err(refuse)? else { return Ok(None) };
         if let Err(e) = keychain::delete(&prev.id) {
@@ -288,7 +288,7 @@ impl Hanko {
             let draft = profiles::normalize(profile.clone(), &g.home)?;
             let file = g.identity_file(&draft)?;
             if file.exists() && !GitConfigPaths::is_managed_file(&file) {
-                return Err(format!("{} existiert schon und wird nicht von hanko verwaltet. Bitte umbenennen oder löschen. Es wurde nichts geändert.", draft.include_path()));
+                return Err(format!("{} already exists and is not managed by hanko. Please rename or delete it. Nothing was changed.", draft.include_path()));
             }
         }
         // Every file the update below may touch, as it is now, so a failure can put them back.
@@ -311,8 +311,8 @@ impl Hanko {
                 let restored = snapshot.restore();
                 let _ = s.upsert(prev.clone(), &g.home);
                 return Err(match restored {
-                    Ok(()) => format!("{e}\nEs wurde nichts geändert."),
-                    Err(r) => format!("{e}\nZurücksetzen fehlgeschlagen: {r}"),
+                    Ok(()) => format!("{e}\nNothing was changed."),
+                    Err(r) => format!("{e}\nCould not undo the change: {r}"),
                 });
             }
         }
@@ -356,7 +356,7 @@ impl Hanko {
         })
     }
 
-    /// Writes the folder's identity file and its `includeIf` rule ("Aktivieren").
+    /// Writes the folder's identity file and its `includeIf` rule ("Activate").
     pub fn apply(&self, profile_id: &str) -> Result<ApplyResult, String> {
         let g = self.git();
         self.locked(|| {
@@ -462,7 +462,7 @@ impl Hanko {
         let dir = dir.to_string_lossy();
         // `GIT_DIR` (set in hooks) would name another repo than `path`.
         let env = [("HOME", Some(self.home.clone().into_os_string())), ("GIT_DIR", None), ("GIT_WORK_TREE", None)];
-        proc::run_env(&git, &[&["-C", &dir], args].concat(), None, Duration::from_secs(10), &env)
+        proc::run_env(&git, &[&["-C", &dir], args].concat(), None, proc::GIT_TIMEOUT, &env)
     }
 
     /// The git folder of the repo at `path`: `<repo>/.git`, or `<main repo>/.git/worktrees/<name>`
@@ -494,7 +494,7 @@ impl Hanko {
                 .rules
                 .iter()
                 .find(|r| !r.managed && r.condition == condition)
-                .ok_or_else(|| format!("Regel {condition:?} nicht gefunden"))?;
+                .ok_or_else(|| format!("Rule {condition:?} not found"))?;
             let draft = native::profile_from_rule(rule, &o.global, &profiles)?;
             // Backup first: if it fails, nothing has been touched yet.
             let backup = g.backup()?;
@@ -521,7 +521,7 @@ impl Hanko {
                     None => {}
                 }
                 let _ = s.remove(&saved.id);
-                return Err(format!("{e}\nEs wurde nichts geändert."));
+                return Err(format!("{e}\nNothing was changed."));
             }
             scope.write_map(&s.load()?)?;
             Ok(AdoptResult { profile: Self::view(&g.block_entries()?, saved), backup: self.tilde(Some(backup)) })
@@ -542,7 +542,7 @@ impl Hanko {
     pub fn global_logins() -> Result<Vec<forge::ForgeAccounts>, String> {
         let t = std::thread::spawn(|| forge::accounts(&Cfg::Global, Forge::Gitlab, &[]));
         let github = forge::accounts(&Cfg::Global, Forge::Github, &[]);
-        let mut gitlab = t.join().map_err(|_| "glab-Abfrage abgestürzt".to_string())?;
+        let mut gitlab = t.join().map_err(|_| "The glab query crashed".to_string())?;
         // glab lists gitlab.com even without any login; only real logins count.
         gitlab.hosts.retain(|h| !h.accounts.is_empty() || h.authenticated);
         Ok(vec![gitlab, github])
@@ -579,19 +579,19 @@ impl Hanko {
             let mut removed_global = vec![];
             // Unknown is not "none": it would stay unnoticed, and with GitLab use the new token.
             let global = forge::status(&Cfg::Global, forge, &host).map_err(|e| {
-                format!("Globale Anmeldung bei {host} ließ sich nicht prüfen\nSie würde weiter überall gelten. Der Ordner ist nicht angemeldet, es wurde nichts geändert. Bitte erneut versuchen.{}{e}", forge::DETAILS)
+                format!("Could not check the global sign-in to {host}\nIt would still apply everywhere. The folder is not signed in, and nothing was changed. Please try again.{}{e}", forge::DETAILS)
             })?;
             if global.has_login() {
                 scope
                     .global_logout(forge, &host, &profiles, Some(token))
-                    .map_err(|e| format!("Globale Anmeldung bei {host} ließ sich nicht entfernen\nDer Ordner ist nicht angemeldet. Bei mehreren globalen Konten können einzelne schon abgemeldet sein.{}{e}", forge::DETAILS))?;
+                    .map_err(|e| format!("Could not remove the global sign-in to {host}\nThe folder is not signed in. If there are several global accounts, some may already be signed out.{}{e}", forge::DETAILS))?;
                 removed_global = global.accounts.iter().map(|a| format!("{}@{host}", a.login)).collect();
             }
             let result = self.store_login(&p, forge, &host, &login, token, &profiles).map_err(|e| {
                 if removed_global.is_empty() {
                     return e;
                 }
-                with_note(&e, &format!("Die globale Anmeldung ({}) wurde vorher schon entfernt.", removed_global.join(", ")))
+                with_note(&e, &format!("The global sign-in ({}) was already removed.", removed_global.join(", ")))
             })?;
             Ok(FolderLogin { result, removed_global })
         })
@@ -604,8 +604,8 @@ impl Hanko {
             return Ok(());
         }
         Err(format!(
-            "{host} ist schon mit einem anderen Konto angemeldet\n{} nutzt pro Server ein Konto für alle Ordner. Angemeldet sind: {}. \
-             Das Token gehört zu {login}. Bitte dort zuerst abmelden oder ein Token von diesem Konto verwenden. Es wurde nichts geändert.",
+            "{host} is already signed in with another account\n{} uses one account per server for all folders. Signed in: {}. \
+             The token belongs to {login}. Please sign out there first, or use a token of that account. Nothing was changed.",
             forge.cli(),
             taken.join(", ")
         ))
@@ -618,10 +618,10 @@ impl Hanko {
         let cfg = self.scope.ensure_folder_cfg(&p.id, forge)?;
         match forge {
             Forge::Gitlab => forge::login(&cfg, forge, host, token),
-            Forge::Github => gh::login_folder(&cfg, &p.id, &format!("hanko: GitHub-Token für {} ({login}@{host})", p.name), host, token).map(|mut r| {
+            Forge::Github => gh::login_folder(&cfg, &p.id, &format!("hanko: GitHub token for {} ({login}@{host})", p.name), host, token).map(|mut r| {
                 // Older login of the folder in gh's shared entries: no longer used.
                 if let Err(e) = self.scope.release_shared(p, forge, host, profiles) {
-                    r.warning = Some(format!("Die alte gh-Anmeldung des Ordners ließ sich nicht entfernen: {e}"));
+                    r.warning = Some(format!("Could not remove the old gh sign-in of the folder: {e}"));
                 }
                 r
             }),
@@ -660,7 +660,7 @@ impl Hanko {
 
     fn key_of(&self, profile_id: &str) -> Result<(Profile, String), String> {
         let p = self.profile(profile_id)?;
-        let key = p.ssh_key_path.clone().ok_or("Im Profil ist kein SSH-Key-Pfad eingetragen")?;
+        let key = p.ssh_key_path.clone().ok_or("No SSH key is set for this folder")?;
         Ok((p, key))
     }
 
@@ -686,7 +686,7 @@ impl Hanko {
         checks::run(&p, Some(&pinned), || scope.folder_status(&p))
     }
 
-    /// What "hanko vollständig entfernen" would do.
+    /// What "Remove hanko completely" would do.
     pub fn uninstall_plan(&self) -> Result<uninstall::Plan, String> {
         let g = self.git();
         // Before the lock: taking it would create `.lock` in a folder that is not hanko's.
@@ -715,7 +715,7 @@ fn with_note(e: &str, note: &str) -> String {
 pub(crate) fn folder_cli(store: &ProfileStore, profile_id: &str) -> Result<(Profile, Forge, String), String> {
     let p = store.get(profile_id)?;
     let (Some(forge), Some(host)) = (p.forge, p.forge_host.clone()) else {
-        return Err(format!("„{}“ hat keine Anmeldung (GitLab/GitHub) eingestellt", p.name));
+        return Err(format!("“{}” has no sign-in (GitLab/GitHub) set up", p.name));
     };
     Ok((p, forge, profiles::validate_host(&host)?))
 }
@@ -733,7 +733,7 @@ impl Snapshot {
                 match fs::read(&target) {
                     Ok(b) => Ok((target, Some(b))),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((target, None)),
-                    Err(e) => Err(format!("{} lesen: {e}", f.display())),
+                    Err(e) => Err(format!("Could not read {}: {e}", f.display())),
                 }
             })
             .collect::<Result<_, _>>()
@@ -746,7 +746,7 @@ impl Snapshot {
             let r = match content {
                 Some(b) if fs::read(path).ok().as_ref() != Some(b) => fsutil::write_atomic(path, b),
                 Some(_) => Ok(()),
-                None if path.exists() => fs::remove_file(path).map_err(|e| format!("{} löschen: {e}", path.display())),
+                None if path.exists() => fs::remove_file(path).map_err(|e| format!("Could not delete {}: {e}", path.display())),
                 None => Ok(()),
             };
             errors.extend(r.err());
@@ -758,14 +758,14 @@ impl Snapshot {
 /// profiles.json may have been edited or copied from elsewhere, and the key path ends up in
 /// `core.sshCommand`, which git runs through a shell. So a folder is checked again before writing.
 fn checked(p: &Profile, home: &Path) -> Result<Profile, String> {
-    profiles::normalize(p.clone(), home).map_err(|e| format!("„{}“ in profiles.json ist ungültig: {e}", proc::one_line(&p.name)))
+    profiles::normalize(p.clone(), home).map_err(|e| format!("“{}” in profiles.json is not valid: {e}", proc::one_line(&p.name)))
 }
 
 /// Warning for a folder login that could not be removed.
 fn logout_warning(p: &Profile, e: &str) -> String {
     let cli = p.forge.map_or("CLI", |f| f.cli());
     let host = p.forge_host.as_deref().unwrap_or("?");
-    format!("Die {cli}-Anmeldung von „{}“ bei {host} ließ sich nicht entfernen. Das Token liegt eventuell noch im macOS-Schlüsselbund.\n{e}", p.name)
+    format!("Could not remove the {cli} sign-in of “{}” to {host}. The token may still be in the macOS keychain.\n{e}", p.name)
 }
 
 #[cfg(test)]
@@ -837,7 +837,7 @@ mod tests {
         fs::write(tmp.path().join(".gitconfig-mine"), "[user]\n\tname = mine\n").unwrap();
         let before = read(tmp.path().join(".gitconfig"));
         let e = h.save_profile(Profile { name: "mine".into(), ..p.clone() }).unwrap_err();
-        assert!(e.contains("nicht von hanko verwaltet"), "{e}");
+        assert!(e.contains("not managed by hanko"), "{e}");
         assert_eq!(read(tmp.path().join(".gitconfig-mine")), "[user]\n\tname = mine\n");
         assert_eq!(read(tmp.path().join(".gitconfig")), before);
         assert_eq!(h.profile(&p.id).unwrap(), p);
@@ -863,7 +863,7 @@ mod tests {
         let result = h.save_profile(Profile { name: "renamed".into(), git_user_email: "new@x.example".into(), ..p.clone() });
         fs::set_permissions(&dotfiles, fs::Permissions::from_mode(0o700)).unwrap();
 
-        assert!(result.unwrap_err().contains("Es wurde nichts geändert"));
+        assert!(result.unwrap_err().contains("Nothing was changed"));
         assert!(!home.join(".gitconfig-renamed").exists());
         assert_eq!(read(home.join(".gitconfig")), config);
         assert_eq!(read(home.join(".gitconfig-work")), identity);
@@ -879,7 +879,7 @@ mod tests {
         own_rules(tmp.path(), &[("~/code/", "parent"), ("~/code/kunde/", "child")]);
         let before = read(tmp.path().join(".gitconfig"));
         let e = h.adopt_rule("gitdir:~/code/").unwrap_err();
-        assert!(e.contains("hanko adopt ~/code/kunde/") && e.contains("nichts geändert"), "{e}");
+        assert!(e.contains("hanko adopt ~/code/kunde/") && e.contains("Nothing was changed"), "{e}");
         assert_eq!(read(tmp.path().join(".gitconfig")), before);
         assert!(h.profiles().unwrap().is_empty());
         // The nested one first works, then the enclosing one too.
@@ -941,7 +941,7 @@ mod tests {
         let h = Hanko { data_dir: data.clone(), home: tmp.path().into(), store: ProfileStore::new(data.join("profiles.json")), scope: CliScope { base: data, home: tmp.path().into() } };
         let p = Profile { id: "abc".into(), ssh_key_path: Some("~/.ssh/k;touch /tmp/x".into()), ..draft("work", "~/code/work/") };
         h.store.save_all(&[p]).unwrap();
-        assert!(h.apply("abc").unwrap_err().contains("SSH-Key"));
+        assert!(h.apply("abc").unwrap_err().contains("SSH key"));
         assert!(!tmp.path().join(".gitconfig-work").exists() && !tmp.path().join(".gitconfig").exists());
 
         // `$(…)/..` vanishes when the path is checked, so it must not be written either.
@@ -967,7 +967,7 @@ mod tests {
         assert_eq!(h.find("work").unwrap().id, saved.id);
         assert_eq!(h.find(&saved.id).unwrap().name, "work");
         assert_eq!(h.find("~/code/work").unwrap().id, saved.id);
-        assert!(h.find("nope").unwrap_err().contains("Bekannt sind: work, inner"));
+        assert!(h.find("nope").unwrap_err().contains("Known folders: work, inner"));
 
         // The most specific folder wins.
         assert_eq!(h.folder_for(&nested.join("repo")).unwrap().unwrap().profile.name, "inner");

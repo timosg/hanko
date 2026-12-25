@@ -64,7 +64,7 @@ impl Hanko {
             let result = (|| {
                 let login = forge::check_token(forge, &host, &token)?;
                 if let Some(user) = source.user.as_ref().filter(|u| !u.eq_ignore_ascii_case(&login)) {
-                    return Err(format!("Das Token gehört zu {login}, nicht zu {user}\nEs wurde nichts geändert."));
+                    return Err(format!("The token belongs to {login}, not to {user}\nNothing was changed."));
                 }
                 let profiles = self.store.load()?;
                 self.check_account(&p, forge, &host, &login, &profiles)?;
@@ -81,11 +81,11 @@ impl Hanko {
         };
         let from = self.store.get(id)?;
         if from.id == p.id {
-            return Err(format!("„{}“ kann nicht die eigene Anmeldung übernehmen", p.name));
+            return Err(format!("“{}” cannot reuse its own sign-in", p.name));
         }
         let from_host = from.forge_host.as_deref().map(profiles::validate_host).transpose()?;
         if from.forge != Some(forge) || from_host.as_deref() != Some(host) {
-            return Err(format!("„{}“ ist nicht bei {host} angemeldet, sondern {}", from.name, from_host.map_or("nirgends".into(), |h| format!("bei {h}"))));
+            return Err(format!("“{}” is not signed in to {host}, but {}", from.name, from_host.map_or("nowhere".into(), |h| format!("to {h}"))));
         }
         if forge == Forge::Github
             && let Some(token) = keychain::read(&from.id)?
@@ -93,7 +93,7 @@ impl Hanko {
             return Ok(token);
         }
         if !self.scope.has_folder_cfg(&from.id, forge) {
-            return Err(format!("„{}“ ist nicht bei {host} angemeldet", from.name));
+            return Err(format!("“{}” is not signed in to {host}", from.name));
         }
         forge::stored_token(&self.scope.folder_cfg(&from.id, forge)?, forge, host, source.user.as_deref())
     }
@@ -173,8 +173,8 @@ mod tests {
         let add = |name: &str, host: &str| h.save_profile(profile(name, Forge::Gitlab, host)).unwrap().profile.profile.id;
         let (a, b, other) = (add("a", "git.x.example"), add("b", "git.x.example"), add("other", "git.y.example"));
         let from = |id: &str| h.login_from(&a, &LoginSource { profile_id: Some(id.into()), user: None }).unwrap_err();
-        assert!(from(&a).contains("eigene Anmeldung"));
-        assert!(from(&b).contains("„b“ ist nicht bei git.x.example angemeldet"));
-        assert!(from(&other).contains("sondern bei git.y.example"));
+        assert!(from(&a).contains("its own sign-in"));
+        assert!(from(&b).contains("“b” is not signed in to git.x.example"));
+        assert!(from(&other).contains("but to git.y.example"));
     }
 }

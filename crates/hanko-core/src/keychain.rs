@@ -24,7 +24,7 @@ pub fn keychain_override() -> Option<String> {
 }
 
 fn account(profile_id: &str) -> Result<&str, String> {
-    if profiles::is_valid_id(profile_id) { Ok(profile_id) } else { Err(format!("Ungültige Profil-ID {profile_id:?}")) }
+    if profiles::is_valid_id(profile_id) { Ok(profile_id) } else { Err(format!("Invalid profile ID {profile_id:?}")) }
 }
 
 fn args<'a>(base: &[&'a str], keychain: &'a Option<String>) -> Vec<&'a str> {
@@ -40,11 +40,11 @@ pub fn store(profile_id: &str, label: &str, token: &str) -> Result<(), String> {
     forge::validate_token(token)?;
     // `find-generic-password -w` prints anything else as hex.
     if !token.bytes().all(|b| b.is_ascii_graphic()) {
-        return Err("Token enthält ungültige Zeichen".into());
+        return Err("The token contains invalid characters".into());
     }
     let acct = account(profile_id)?;
     if label.chars().any(|c| matches!(c, '"' | '\\') || c.is_control()) {
-        return Err("Ungültige Bezeichnung für den Schlüsselbund".into());
+        return Err("Invalid label for the keychain".into());
     }
     let mut hex: String = token.bytes().map(|b| format!("{b:02x}")).collect();
     let mut line = format!("add-generic-password -U -s {SERVICE} -a {acct} -l \"{label}\" -X {hex}");
@@ -58,7 +58,7 @@ pub fn store(profile_id: &str, label: &str, token: &str) -> Result<(), String> {
     let out = out?;
     if !out.success() {
         return Err(format!(
-            "Token ließ sich nicht im Schlüsselbund speichern{}{}",
+            "Could not save the token in the keychain{}{}",
             forge::DETAILS,
             forge::redact(&out.combined(), token)
         ));
@@ -79,7 +79,7 @@ pub fn read(profile_id: &str) -> Result<Option<String>, String> {
         }
         // errSecItemNotFound
         Some(44) => Ok(None),
-        _ => Err(format!("Schlüsselbund lesen ist fehlgeschlagen: {}", out.stderr.trim())),
+        _ => Err(format!("Could not read the keychain: {}", out.stderr.trim())),
     }
 }
 
@@ -91,7 +91,7 @@ pub fn exists(profile_id: &str) -> Result<bool, String> {
     match out.code {
         Some(0) if !out.timed_out => Ok(true),
         Some(44) => Ok(false),
-        _ => Err(format!("Schlüsselbund lesen ist fehlgeschlagen: {}", out.stderr.trim())),
+        _ => Err(format!("Could not read the keychain: {}", out.stderr.trim())),
     }
 }
 
@@ -103,7 +103,7 @@ pub fn delete(profile_id: &str) -> Result<bool, String> {
     match out.code {
         Some(0) if !out.timed_out => Ok(true),
         Some(44) => Ok(false),
-        _ => Err(format!("Token im Schlüsselbund löschen ist fehlgeschlagen: {}", out.stderr.trim())),
+        _ => Err(format!("Could not delete the token from the keychain: {}", out.stderr.trim())),
     }
 }
 

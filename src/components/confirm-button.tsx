@@ -38,7 +38,7 @@ export function ConfirmButton(p: Props) {
           {p.description && <AlertDialogDescription>{p.description}</AlertDialogDescription>}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Abbrechen</AlertDialogCancel>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
             variant={p.destructive ? "destructive" : "default"}
             onClick={() => {

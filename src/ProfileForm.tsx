@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { shortName } from "@/lib/names";
 import { useAction } from "@/lib/use-action";
 import { useKeyExists } from "@/lib/use-key-exists";
 import { cn } from "@/lib/utils";
@@ -14,7 +15,7 @@ import { cn } from "@/lib/utils";
 const fields = ["name", "directory", "gitUserName", "gitUserEmail", "sshKeyPath", "forge", "forgeHost"] as const;
 
 const forgeItems = [
-  { value: "none", label: "Keine" },
+  { value: "none", label: "None" },
   { value: "gitlab", label: "GitLab (glab)" },
   { value: "github", label: "GitHub (gh)" },
 ];
@@ -61,34 +62,35 @@ export function ProfileForm(props: { initial: Profile; onSaved: (p: ProfileView)
 
   const set = (key: keyof Profile) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
-  const suggestedKey = form.name ? `~/.ssh/id_ed25519_${form.name}` : "~/.ssh/id_ed25519_<profil>";
+  const suggestedKey = form.name ? `~/.ssh/id_ed25519_${form.name}` : "~/.ssh/id_ed25519_<name>";
   const keyExists = useKeyExists(form.sshKeyPath);
   const isNew = !form.id;
 
   const pickFolder = async () => {
     const dir = await api.pickFolder(form.directory).catch((e) => {
-      toast.error("Ordnerauswahl ließ sich nicht öffnen. Trag den Pfad von Hand ein.", { description: errorText(e) });
+      toast.error("Could not open the folder picker. Enter the path by hand.", { description: errorText(e) });
       return null;
     });
     if (!dir) return;
     // Like `hanko add`: without a short name, the folder's own name becomes it.
-    const leaf = dir.replace(/\/+$/, "").split("/").pop() ?? "";
-    setForm((f) => ({ ...f, directory: dir, name: f.name || (leaf === "~" ? "" : leaf) }));
+    setForm((f) => ({ ...f, directory: dir, name: f.name || shortName(dir) }));
   };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const saved = await run(() =>
-      api.saveProfile({
-        ...form,
-        sshKeyPath: form.sshKeyPath?.trim() || undefined,
-        forge: form.forge || undefined,
-        forgeHost: form.forge ? form.forgeHost?.trim() || undefined : undefined,
-      }),
+    const saved = await run(
+      () =>
+        api.saveProfile({
+          ...form,
+          sshKeyPath: form.sshKeyPath?.trim() || undefined,
+          forge: form.forge || undefined,
+          forgeHost: form.forge ? form.forgeHost?.trim() || undefined : undefined,
+        }),
+      "Could not save",
     );
     if (saved) {
-      toast.success(isNew ? `Profil „${saved.name}“ angelegt` : "Gespeichert", {
-        description: saved.applied && !isNew ? "Gilt sofort für den Ordner." : undefined,
+      toast.success(isNew ? `“${saved.name}” saved` : "Saved", {
+        description: saved.applied && !isNew ? "Applies to the folder right away." : undefined,
       });
       if (saved.warning) toast.warning(saved.warning);
       props.onSaved(saved);
@@ -97,35 +99,35 @@ export function ProfileForm(props: { initial: Profile; onSaved: (p: ProfileView)
 
   return (
     <form className="grid grid-cols-1 gap-x-3 gap-y-2.5 sm:grid-cols-2" onSubmit={submit}>
-      <Row label="Kurzname" hint="So heißt der Ordner in hanko">
-        <Input className={inputCls} value={form.name} onChange={set("name")} placeholder="firma" required autoFocus={isNew} />
+      <Row label="Short name" hint="What hanko calls this folder">
+        <Input className={inputCls} value={form.name} onChange={set("name")} placeholder="work" required autoFocus={isNew} />
       </Row>
-      <Row label="Ordner" hint="Gilt für alle Repos darin">
+      <Row label="Folder" hint="Applies to every repo inside it">
         <div className="flex gap-1.5">
-          <Input className={cn(monoCls, "min-w-0 flex-1")} value={form.directory} onChange={set("directory")} placeholder="~/Documents/code/firma/" required />
-          <Button type="button" variant="outline" size="icon-sm" aria-label="Ordner wählen" title="Ordner wählen" onClick={pickFolder}>
+          <Input className={cn(monoCls, "min-w-0 flex-1")} value={form.directory} onChange={set("directory")} placeholder="~/Documents/code/work/" required />
+          <Button type="button" variant="outline" size="icon-sm" aria-label="Choose folder" title="Choose folder" onClick={pickFolder}>
             <FolderOpenIcon />
           </Button>
         </div>
       </Row>
-      <Row label="Name in Commits">
-        <Input className={inputCls} value={form.gitUserName} onChange={set("gitUserName")} placeholder="Vorname Nachname" required />
+      <Row label="Name in commits">
+        <Input className={inputCls} value={form.gitUserName} onChange={set("gitUserName")} placeholder="First Last" required />
       </Row>
-      <Row label="E-Mail in Commits">
-        <Input className={inputCls} type="email" value={form.gitUserEmail} onChange={set("gitUserEmail")} placeholder="name@firma.de" required />
+      <Row label="Email in commits">
+        <Input className={inputCls} type="email" value={form.gitUserEmail} onChange={set("gitUserEmail")} placeholder="you@work.example" required />
       </Row>
       <Row
-        label="SSH-Schlüssel"
+        label="SSH key"
         className="sm:col-span-2"
         hint={
           !form.sshKeyPath ? (
-            "Leer lassen für deine normale SSH-Einstellung"
+            "Leave empty to use your normal SSH settings"
           ) : keyExists === null ? (
             "\u00a0"
           ) : keyExists ? (
-            <span className="text-emerald-600 dark:text-emerald-400">Vorhanden</span>
+            <span className="text-emerald-600 dark:text-emerald-400">Found</span>
           ) : (
-            <span className="text-amber-600 dark:text-amber-400">Gibt es noch nicht. Nach dem Speichern oben unter Status erzeugen.</span>
+            <span className="text-amber-600 dark:text-amber-400">Does not exist yet. After saving, create it above under Status.</span>
           )
         }
       >
@@ -147,12 +149,12 @@ export function ProfileForm(props: { initial: Profile; onSaved: (p: ProfileView)
           </datalist>
           {!form.sshKeyPath && (
             <Button type="button" variant="outline" size="sm" onClick={() => setForm((f) => ({ ...f, sshKeyPath: suggestedKey }))}>
-              <SparklesIcon /> Vorschlag
+              <SparklesIcon /> Suggest
             </Button>
           )}
         </div>
       </Row>
-      <Row label="Anmeldung">
+      <Row label="Sign-in">
         <Select
           items={forgeItems}
           value={form.forge ?? "none"}
@@ -161,7 +163,7 @@ export function ProfileForm(props: { initial: Profile; onSaved: (p: ProfileView)
             setForm((f) => ({ ...f, forge, forgeHost: f.forge === forge ? f.forgeHost : "" }));
           }}
         >
-          <SelectTrigger aria-label="Anmeldung" className="h-8 w-full text-xs">
+          <SelectTrigger aria-label="Sign-in" className="h-8 w-full text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -173,7 +175,7 @@ export function ProfileForm(props: { initial: Profile; onSaved: (p: ProfileView)
           </SelectContent>
         </Select>
       </Row>
-      <Row label="Server" hint={form.forge === "github" ? "Leer lassen für github.com. Die Anmeldung gilt nur in diesem Ordner." : form.forge ? "Die Anmeldung gilt nur in diesem Ordner." : "\u00a0"}>
+      <Row label="Server" hint={form.forge === "github" ? "Leave empty for github.com. The sign-in applies only in this folder." : form.forge ? "The sign-in applies only in this folder." : "\u00a0"}>
         <Input
           className={monoCls}
           value={form.forgeHost}
@@ -189,14 +191,14 @@ export function ProfileForm(props: { initial: Profile; onSaved: (p: ProfileView)
           {!isNew && dirty && (
             <motion.div initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 8 }}>
               <Button type="button" variant="ghost" size="sm" onClick={() => setForm(initial)}>
-                <UndoIcon /> Verwerfen
+                <UndoIcon /> Discard
               </Button>
             </motion.div>
           )}
         </AnimatePresence>
         <Button type="submit" size="sm" disabled={busy || (!isNew && !dirty)}>
           {busy && <Spinner />}
-          {isNew ? "Profil anlegen" : "Speichern"}
+          {isNew ? "Save folder" : "Save"}
         </Button>
       </div>
     </form>

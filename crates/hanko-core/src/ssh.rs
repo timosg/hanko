@@ -68,13 +68,13 @@ pub fn generate(key_path: &str, email: &str) -> Result<String, String> {
     let path = paths::expand_tilde(key_path)?;
     let dir = ssh_dir()?;
     if path.parent() != Some(dir.as_path()) {
-        return Err("Neue Keys müssen direkt in ~/.ssh/ liegen".into());
+        return Err("New keys must be directly in ~/.ssh/".into());
     }
     if path.exists() || path.with_file_name(format!("{}.pub", path.file_name().unwrap().to_string_lossy())).exists() {
-        return Err(format!("{key_path} existiert schon; wird nicht überschrieben"));
+        return Err(format!("{key_path} already exists and will not be overwritten"));
     }
     if !dir.exists() {
-        fs::create_dir_all(&dir).map_err(|e| format!("~/.ssh anlegen: {e}"))?;
+        fs::create_dir_all(&dir).map_err(|e| format!("Could not create ~/.ssh: {e}"))?;
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
     }
     let keygen = paths::resolve_bin("ssh-keygen")?;
@@ -86,7 +86,7 @@ pub fn generate(key_path: &str, email: &str) -> Result<String, String> {
         Duration::from_secs(20),
     )?;
     if !out.success() {
-        return Err(format!("ssh-keygen ist fehlgeschlagen: {}", out.combined()));
+        return Err(format!("ssh-keygen failed: {}", out.combined()));
     }
     read_public_key(key_path)
 }
@@ -95,12 +95,12 @@ pub fn read_public_key(key_path: &str) -> Result<String, String> {
     let path = paths::expand_tilde(key_path)?;
     let pub_path = path.with_file_name(format!(
         "{}.pub",
-        path.file_name().ok_or("Ungültiger Key-Pfad")?.to_string_lossy()
+        path.file_name().ok_or("Invalid key path")?.to_string_lossy()
     ));
-    let s = fs::read_to_string(&pub_path).map_err(|e| format!("{} lesen: {e}", pub_path.display()))?;
+    let s = fs::read_to_string(&pub_path).map_err(|e| format!("Could not read {}: {e}", pub_path.display()))?;
     let s = s.trim();
     if !s.starts_with("ssh-") && !s.starts_with("ecdsa-") && !s.starts_with("sk-") {
-        return Err(format!("{} sieht nicht wie ein Public Key aus", pub_path.display()));
+        return Err(format!("{} does not look like a public key", pub_path.display()));
     }
     Ok(s.to_string())
 }
@@ -110,7 +110,7 @@ pub fn copy_public_key(key_path: &str) -> Result<String, String> {
     let pbcopy = paths::resolve_bin("pbcopy")?;
     let out = proc::run(&pbcopy, &[], Some(key.as_bytes()), Duration::from_secs(5))?;
     if !out.success() {
-        return Err("Kopieren in die Zwischenablage fehlgeschlagen".into());
+        return Err("Could not copy to the clipboard".into());
     }
     Ok(key)
 }

@@ -37,7 +37,7 @@ export function FolderLogin({ currentUser, ...props }: ComponentProps<typeof Tok
       loginToast(host, res);
       props.onLoggedIn(res.status);
     } catch (e) {
-      setError(parseError(errorText(e), "Anmeldung fehlgeschlagen"));
+      setError(parseError(errorText(e), "Could not sign in"));
     } finally {
       setBusy(false);
     }
@@ -62,11 +62,11 @@ export function FolderLogin({ currentUser, ...props }: ComponentProps<typeof Tok
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap gap-1.5">
             <Button size="sm" disabled={busy} onClick={() => reuse(selected)}>
-              {busy && <Spinner />} Als {selected.user} anmelden
+              {busy && <Spinner />} Sign in as {selected.user}
             </Button>
             {props.onCancel && (
               <Button size="sm" variant="ghost" disabled={busy} onClick={props.onCancel}>
-                Abbrechen
+                Cancel
               </Button>
             )}
           </div>

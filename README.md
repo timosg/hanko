@@ -14,7 +14,7 @@ From then on you just change folders. Name, email, key and sign-in change with y
 
 A *hanko* is the Japanese name seal people use where others would sign. This one gives each of your folders its own seal.
 
-> hanko runs on macOS. The documentation is in English, but the app and the command output are currently in German.
+> hanko runs on macOS.
 
 ## Install
 

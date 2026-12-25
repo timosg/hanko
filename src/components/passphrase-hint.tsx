@@ -6,12 +6,12 @@ export function PassphraseHint({ keyPath }: { keyPath: string }) {
   return (
     <div className="flex flex-col gap-1.5">
       <Muted>
-        Der Schlüssel hat keine Passphrase: Wer die Datei kopiert, kann sich damit anmelden. So schützt du ihn und merkst die Passphrase im
-        macOS-Schlüsselbund:
+        The key has no passphrase, so anyone who copies the file can use it to sign in. To protect it and store the passphrase in the macOS
+        keychain:
       </Muted>
       <CodeBlock>{`ssh-keygen -p -f ${keyPath}\nssh-add --apple-use-keychain ${keyPath}`}</CodeBlock>
       <Muted>
-        Damit das nach einem Neustart weiter gilt, in <Mono>~/.ssh/config</Mono> die Zeile <Mono>UseKeychain yes</Mono> ergänzen.
+        To keep this after a restart, add the line <Mono>UseKeychain yes</Mono> to <Mono>~/.ssh/config</Mono>.
       </Muted>
     </div>
   );

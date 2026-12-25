@@ -34,7 +34,8 @@ Given an invalid token, glab 1.135 exits with code 0 and saves it anyway. With t
 
 ## Input
 
-hanko validates all input. Paths cannot contain control characters, quotes or spaces. Host names can contain only `[a-z0-9.-]` and cannot
+hanko validates all input. Paths cannot contain control characters, double quotes, backslashes or wildcards. The path of an SSH key
+cannot contain spaces or single quotes either. Host names can contain only `[a-z0-9.-]` and cannot
 start with `-`. This prevents anyone from injecting entries into your gitconfig or extra program arguments.
 
 ## SSH

@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 
 /** Reload button that spins until the reload has finished. */
-export function RefreshButton({ onRefresh, label = "Neu laden", busy: busyProp }: { onRefresh: () => Promise<unknown>; label?: string; busy?: boolean }) {
+export function RefreshButton({ onRefresh, label = "Reload", busy: busyProp }: { onRefresh: () => Promise<unknown>; label?: string; busy?: boolean }) {
   const [own, setOwn] = useState(false);
   const busy = own || !!busyProp;
   return (

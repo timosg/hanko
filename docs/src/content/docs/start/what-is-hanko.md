@@ -26,10 +26,6 @@ This is standard Git and shell configuration. hanko does not run in the backgrou
 You can do everything in the terminal with `hanko`. If you prefer clicking, `hanko app` opens the [app](../../app/using-the-app/) in a
 window. Both always show the same state: what you set up in the terminal also appears in the app.
 
-:::note
-The app and the command output are currently in German. These pages give the German label with a translation wherever you need it.
-:::
-
 ## What hanko does not do
 
 - It changes `~/.gitconfig` only inside its own block. The exceptions are [two actions you start yourself](../../concepts/gitconfig/#outside-the-block).

@@ -54,17 +54,17 @@ export function FoldersPage(props: {
     <div className="flex flex-col gap-8">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
-          <h1 className="font-serif text-[2.1rem] leading-none font-semibold tracking-tight text-balance">Git-Identität pro Ordner</h1>
+          <h1 className="font-serif text-[2.1rem] leading-none font-semibold tracking-tight text-balance">Git identity per folder</h1>
           <p className="text-[0.95rem] text-muted-foreground text-pretty">
             {n === 0
-              ? "Name, E-Mail, SSH-Schlüssel und glab/gh-Anmeldung, je nachdem, in welchem Ordner du arbeitest."
-              : `${n} Ordner mit eigener Regel in ~/.gitconfig${found.length ? `, davon ${found.length} von Hand` : ""}.`}
+              ? "Name, email, SSH key and glab/gh sign-in, depending on the folder you work in."
+              : `${n} ${n === 1 ? "folder" : "folders"} with ${n === 1 ? "its" : "their"} own rule in ~/.gitconfig${found.length ? `, ${found.length} set up by you` : ""}.`}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <RefreshButton onRefresh={props.onRefresh} busy={props.data.refreshing} label="Alles neu prüfen" />
+          <RefreshButton onRefresh={props.onRefresh} busy={props.data.refreshing} label="Check everything again" />
           <Button onClick={props.onNew}>
-            <PlusIcon /> Neuer Ordner
+            <PlusIcon /> New folder
           </Button>
         </div>
       </header>
@@ -89,7 +89,7 @@ export function FoldersPage(props: {
             onClick={props.onNew}
             className="flex min-h-24 items-center justify-center gap-2 rounded-2xl border border-dashed text-[0.88rem] text-muted-foreground outline-none transition-colors hover:border-seal/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:col-span-2 [&_svg]:size-4"
           >
-            <PlusIcon /> {n === 0 ? "Ersten Ordner einrichten" : "Neuer Ordner"}
+            <PlusIcon /> {n === 0 ? "Set up your first folder" : "New folder"}
           </motion.button>
         )}
         {n % 2 === 1 && (
@@ -99,7 +99,7 @@ export function FoldersPage(props: {
             className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed text-[0.88rem] text-muted-foreground outline-none transition-colors hover:border-seal/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Seal name="+" live={false} />
-            Neuer Ordner
+            New folder
           </motion.button>
         )}
       </div>
@@ -199,21 +199,21 @@ function FolderCard({ p, auth, missing, onOpen }: { p: ProfileView; auth: Folder
       ) : (
         <Who>
           <StatusDot state="warn" className="mr-2 size-1.5 align-middle" />
-          Noch nicht aktiv: Commits tragen deine Standard-Identität
+          Not active yet: commits use your default identity
         </Who>
       )}
       <Facts>
         <Line state={s.ssh} mono={!!p.sshKeyPath}>
-          {p.sshKeyPath ?? <Dim>Kein eigener SSH-Schlüssel</Dim>}
+          {p.sshKeyPath ?? <Dim>No SSH key of its own</Dim>}
         </Line>
         {!p.forge || !cli ? (
           <Line state="skip">
-            <Dim>Keine Anmeldung eingestellt</Dim>
+            <Dim>No sign-in set up</Dim>
           </Line>
         ) : missing.includes(p.forge) ? (
           <Line state="warn">
             <Dim>
-              {cli} fehlt: <code className="selectable font-mono">brew install {cli}</code>
+              {cli} is missing: <code className="selectable font-mono">brew install {cli}</code>
             </Dim>
           </Line>
         ) : (
@@ -222,13 +222,13 @@ function FolderCard({ p, auth, missing, onOpen }: { p: ProfileView; auth: Folder
             action={
               s.auth === "fail" && (
                 <Button size="xs" variant="outline" onClick={() => onOpen(true)}>
-                  Anmelden
+                  Sign in
                 </Button>
               )
             }
           >
             {cli} ·{" "}
-            {s.auth === "loading" ? <Dim>wird geprüft …</Dim> : s.user ? <>angemeldet als {s.user}</> : <Dim>nicht angemeldet bei {p.forgeHost}</Dim>}
+            {s.auth === "loading" ? <Dim>checking…</Dim> : s.user ? <>signed in as {s.user}</> : <Dim>not signed in to {p.forgeHost}</Dim>}
           </Line>
         )}
       </Facts>
@@ -236,7 +236,7 @@ function FolderCard({ p, auth, missing, onOpen }: { p: ProfileView; auth: Folder
   );
 }
 
-/** A folder set up by hand in ~/.gitconfig: same card, marked "von Hand". */
+/** A folder set up by hand in ~/.gitconfig: same card, marked "set up by you". */
 function FoundCard({ rule, onOpen }: { rule: Rule; onOpen: () => void }) {
   const { leaf } = splitDir(rule.directory ?? "");
   const id = rule.identity;
@@ -248,26 +248,26 @@ function FoundCard({ rule, onOpen }: { rule: Rule; onOpen: () => void }) {
         dir={rule.directory ?? ""}
         onClick={onOpen}
         badge={
-          <span className="shrink-0 text-[0.75rem] text-muted-foreground italic" title={`Eingerichtet in ${rule.file}`}>
-            von Hand
+          <span className="shrink-0 text-[0.75rem] text-muted-foreground italic" title={`Set up in ${rule.file}`}>
+            set up by you
           </span>
         }
       />
       <Who name={id?.name} email={id?.email} />
       <Facts>
-        {rule.overriddenBy && <Line state="warn">Gilt gerade nicht: Git nutzt {rule.overriddenBy}</Line>}
+        {rule.overriddenBy && <Line state="warn">Not in effect right now: Git uses {rule.overriddenBy}</Line>}
         <Line state={id?.sshKey ? "ok" : "skip"} mono={!!id?.sshKey}>
-          {id?.sshKey ?? <Dim>Kein eigener SSH-Schlüssel</Dim>}
+          {id?.sshKey ?? <Dim>No SSH key of its own</Dim>}
         </Line>
         <Line state="skip">
-          <Dim>Noch keine Anmeldung: beim Bearbeiten einstellbar</Dim>
+          <Dim>No sign-in yet: edit the folder to set one up</Dim>
         </Line>
       </Facts>
     </div>
   );
 }
 
-/** "Überall sonst": the global identity (edited in place) and leftover global glab/gh logins. */
+/** "Everywhere else": the global identity (edited in place) and leftover global glab/gh logins. */
 function Elsewhere({
   overview,
   globals,
@@ -298,9 +298,9 @@ function Elsewhere({
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const res = await run(() => api.setGlobalIdentity(name, email), "Speichern fehlgeschlagen");
+    const res = await run(() => api.setGlobalIdentity(name, email), "Could not save");
     if (res !== undefined) {
-      toast.success("Gespeichert", { description: res ? `Sicherung: ${res}` : undefined });
+      toast.success("Saved", { description: res ? `Backup: ${res}` : undefined });
       await onSaved();
       setEditing(false);
     }
@@ -310,22 +310,22 @@ function Elsewhere({
     <section aria-labelledby="elsewhere" className="flex flex-col gap-4 rounded-2xl border border-dashed p-5">
       <div className="flex flex-col gap-0.5">
         <h2 id="elsewhere" className="font-serif text-[1.15rem] font-semibold">
-          Überall sonst
+          Everywhere else
         </h2>
-        <p className="text-[0.85rem] text-muted-foreground">Gilt, wo kein Ordner oben etwas anderes sagt.</p>
+        <p className="text-[0.85rem] text-muted-foreground">Applies wherever no folder above says otherwise.</p>
       </div>
       <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-        <Labeled label="Standard-Identität">
+        <Labeled label="Default identity">
           {editing ? (
             <form onSubmit={save} className="flex flex-col gap-1.5">
               <Input aria-label="Name" className="h-8 text-[0.85rem]" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" autoFocus />
-              <Input aria-label="E-Mail" className="h-8 text-[0.85rem]" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-Mail" />
+              <Input aria-label="Email" className="h-8 text-[0.85rem]" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" />
               <span className="flex justify-end gap-1">
                 <Button type="button" size="xs" variant="ghost" onClick={() => setEditing(false)}>
-                  Abbrechen
+                  Cancel
                 </Button>
                 <Button type="submit" size="xs" disabled={busy}>
-                  {busy && <Spinner />} Speichern
+                  {busy && <Spinner />} Save
                 </Button>
               </span>
             </form>
@@ -334,21 +334,21 @@ function Elsewhere({
               state={current ? "ok" : "warn"}
               action={
                 <Button size="xs" variant="ghost" onClick={() => setEditing(true)}>
-                  <PencilIcon /> Ändern
+                  <PencilIcon /> Change
                 </Button>
               }
             >
-              {current || <Dim>Keine: Git fragt beim ersten Commit nach</Dim>}
+              {current || <Dim>None: Git asks at your first commit</Dim>}
             </Line>
           )}
         </Labeled>
-        <Labeled label="glab und gh außerhalb der Ordner">
+        <Labeled label="glab and gh outside your folders">
           {globals === null ? (
             <Line state="loading">
-              <Dim>wird geprüft …</Dim>
+              <Dim>checking…</Dim>
             </Line>
           ) : globals.length === 0 && unchecked.length === 0 ? (
-            <Line state={wrapperActive ? "ok" : "warn"}>{wrapperActive ? "Keine Anmeldung" : <Dim>Keine globale Anmeldung</Dim>}</Line>
+            <Line state={wrapperActive ? "ok" : "warn"}>{wrapperActive ? "Not signed in" : <Dim>No global sign-in</Dim>}</Line>
           ) : (
             <>
               {globals.map((h) => (
@@ -356,7 +356,7 @@ function Elsewhere({
               ))}
               {unchecked.map((cli) => (
                 <Line key={cli} state="warn">
-                  {cli} <Dim>ließ sich nicht prüfen, eine Anmeldung kann noch bestehen</Dim>
+                  {cli} <Dim>could not be checked, so it may still be signed in</Dim>
                 </Line>
               ))}
             </>
@@ -381,9 +381,9 @@ function GlobalLogin({ h, onDone }: { h: AuthStatus; onDone: () => Promise<void>
   const { busy, run } = useAction();
   const cli = forgeInfo[h.forge].cli;
   const logout = async () => {
-    const ok = await run(() => api.globalLogout(h.forge, h.host).then(() => true), "Abmelden fehlgeschlagen");
+    const ok = await run(() => api.globalLogout(h.forge, h.host).then(() => true), "Could not remove the sign-in");
     if (ok) {
-      toast.success(`Globale ${cli}-Anmeldung bei ${h.host} entfernt`);
+      toast.success(`Global ${cli} sign-in to ${h.host} removed`);
       await onDone();
     }
   };
@@ -392,20 +392,20 @@ function GlobalLogin({ h, onDone }: { h: AuthStatus; onDone: () => Promise<void>
       state="warn"
       action={
         <ConfirmButton
-          title={`Globale ${cli}-Anmeldung bei ${h.host} entfernen?`}
-          description={`Die Anmeldung${h.user ? ` von ${h.user}` : ""} verschwindet aus der globalen ${cli}-Konfiguration und das Token aus dem macOS-Schlüsselbund. Nutzt ein Ordner dasselbe Token, bleibt es für ihn erhalten. Ordner mit eigener Anmeldung sind nicht betroffen.`}
-          confirmLabel="Entfernen"
+          title={`Remove the global ${cli} sign-in to ${h.host}?`}
+          description={`This removes the sign-in${h.user ? ` of ${h.user}` : ""} from the global ${cli} configuration and its token from the macOS keychain. If a folder uses the same token, it keeps it. Folders with their own sign-in are not affected.`}
+          confirmLabel="Remove"
           destructive
           variant="ghost"
           size="xs"
           disabled={busy}
           onConfirm={logout}
         >
-          Entfernen
+          Remove
         </ConfirmButton>
       }
     >
-      {cli} · {h.host} <Dim>{h.user ? `global als ${h.user}` : "global"}</Dim>
+      {cli} · {h.host} <Dim>{h.user ? `global as ${h.user}` : "global"}</Dim>
     </Line>
   );
 }

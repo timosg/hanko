@@ -51,7 +51,7 @@ export default function App() {
   let sheetBody: ReactNode = null;
   let sheetLabel = "";
   if (sheet?.kind === "new") {
-    sheetLabel = "Neuer Ordner";
+    sheetLabel = "New folder";
     sheetBody = (
       <NewFolder
         defaultName={overview?.global.name}
@@ -67,7 +67,7 @@ export default function App() {
       />
     );
   } else if (selected) {
-    sheetLabel = `Ordner ${selected.name}`;
+    sheetLabel = `Folder ${selected.name}`;
     sheetBody = (
       <ProfileDetail
         key={selected.id}
@@ -86,25 +86,25 @@ export default function App() {
       />
     );
   } else if (found) {
-    sheetLabel = `Ordner ${found.directory}`;
+    sheetLabel = `Folder ${found.directory}`;
     sheetBody = <FoundDetail key={found.condition} rule={found} onAdopted={onSaved} onClose={closeSheet} />;
   } else if (sheet?.kind === "rules") {
-    sheetLabel = "Technische Details";
+    sheetLabel = "Technical details";
     sheetBody = (
       <>
-        <SheetHeader title="Technische Details" sub="~/.gitconfig" onClose={closeSheet}>
+        <SheetHeader title="Technical details" sub="~/.gitconfig" onClose={closeSheet}>
           <RefreshButton onRefresh={data.reloadOverview} />
         </SheetHeader>
         <ScrollArea className="min-h-0 flex-1">
           <div className="mx-auto max-w-2xl p-5">
-            <Section title="hanko im Terminal" className="mb-6">
+            <Section title="hanko in the terminal" className="mb-6">
               <CliDetails status={data.wrapper} onChange={data.setWrapper} />
             </Section>
-            <Section title="glab und gh pro Ordner" className="mb-6">
+            <Section title="glab and gh per folder" className="mb-6">
               <WrapperDetails status={data.wrapper} onChange={data.setWrapper} />
             </Section>
             <GitConfigPage overview={overview} profiles={profiles} onOpenFound={(condition) => openSheet({ kind: "found", condition })} onOpenProfile={(id) => openSheet({ kind: "profile", id })} />
-            <Section title="hanko entfernen" className="mt-8 border-t pt-5">
+            <Section title="Remove hanko" className="mt-8 border-t pt-5">
               <UninstallSection onDone={data.reloadAll} />
             </Section>
           </div>
@@ -139,12 +139,12 @@ export default function App() {
             {failed && (
               <Centered className="max-w-xl px-8 pt-8 pb-14">
                 <div className="flex flex-col gap-4">
-                  <ErrorPanel error={parseError(data.loadError!, "hanko konnte deine Git-Einstellungen nicht lesen")} />
+                  <ErrorPanel error={parseError(data.loadError!, "hanko could not read your Git settings")} />
                   <div className="flex items-center gap-2">
                     <Button onClick={data.reloadAll} disabled={data.refreshing}>
-                      Erneut versuchen
+                      Try again
                     </Button>
-                    <p className="text-[0.85rem] text-muted-foreground">Meist hilft es, ~/.gitconfig zu korrigieren oder die Command Line Tools zu installieren (xcode-select --install).</p>
+                    <p className="text-[0.85rem] text-muted-foreground">It usually helps to correct ~/.gitconfig or to install the Command Line Tools (xcode-select --install).</p>
                   </div>
                 </div>
               </Centered>

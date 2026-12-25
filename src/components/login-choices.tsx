@@ -9,7 +9,7 @@ export const loginKey = (l: ReusableLogin) => [l.forge, l.host, l.source.profile
 export function LoginsLoading() {
   return (
     <p role="status" className="flex items-center gap-2 text-[0.85rem] text-muted-foreground">
-      <Spinner className="size-3.5" /> Suche vorhandene Anmeldungen…
+      <Spinner className="size-3.5" /> Looking for existing sign-ins…
     </p>
   );
 }
@@ -24,25 +24,25 @@ export function LoginChoices(props: {
   disabled?: boolean;
 }) {
   return (
-    <div role="radiogroup" aria-label="Anmeldung" className="flex flex-col gap-1.5">
+    <div role="radiogroup" aria-label="Sign-in" className="flex flex-col gap-1.5">
       {props.logins.map((l) => (
         <Choice
           key={loginKey(l)}
           checked={props.selected === l}
           onSelect={() => props.onSelect(l)}
-          title={`${l.user} auf ${l.host}`}
-          badge={props.currentUser && l.user.toLowerCase() === props.currentUser.toLowerCase() ? "aktuelles Konto" : undefined}
+          title={`${l.user} on ${l.host}`}
+          badge={props.currentUser && l.user.toLowerCase() === props.currentUser.toLowerCase() ? "current account" : undefined}
           disabled={props.disabled || l.expires}
         >
           {l.expires
-            ? `Nicht übernehmbar: ${forgeInfo[l.forge].cli} erneuert diese Browser-Anmeldung laufend. Nimm ein eigenes Token.`
+            ? `Cannot be reused: ${forgeInfo[l.forge].cli} keeps renewing this browser sign-in. Use a token of its own instead.`
             : l.folder
-              ? `Anmeldung von „${l.folder}“ mitnutzen`
-              : "Globale Anmeldung mitnutzen. Sie bleibt bestehen."}
+              ? `Reuse the sign-in of “${l.folder}”`
+              : "Reuse the global sign-in. It stays as it is."}
         </Choice>
       ))}
-      <Choice checked={!props.selected} disabled={props.disabled} onSelect={() => props.onSelect(undefined)} title="Neues Token">
-        Für ein anderes Konto oder mit eigenen Rechten.
+      <Choice checked={!props.selected} disabled={props.disabled} onSelect={() => props.onSelect(undefined)} title="New token">
+        For a different account or with its own scopes.
       </Choice>
     </div>
   );

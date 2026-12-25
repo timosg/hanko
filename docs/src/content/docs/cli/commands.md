@@ -6,7 +6,10 @@ sidebar:
 ---
 
 Every command accepts `--json` for machine-readable output and `--help` for help. Wherever a command expects `<folder>`, you can use the
-short name (`work`) or the path. The command output is currently in German.
+short name (`work`) or the path. Quote paths with spaces: `hanko add "~/code/My Projects" …`.
+
+The exit code is `0` for success, `1` for an error or a failed check, and `2` for wrong usage. See
+[Scripts and JSON](../json/) for the output with `--json`.
 
 ```sh
 hanko                                   # all folders with identity, SSH key and sign-in
@@ -63,7 +66,7 @@ Sets up a folder and activates it right away.
 |---|---|
 | `--email <address>` | Email in commits (required) |
 | `--name <name>` | Name in commits. Default: the name of your default identity |
-| `--short <name>` | Short name in hanko. Default: the name of the folder |
+| `--short <name>` | Short name in hanko. Default: the name of the folder, with `-` for spaces and special characters (`My Projects` becomes `My-Projects`) |
 | `--ssh-key <path>` | Use an existing SSH key |
 | `--new-key` | Create a new key: `~/.ssh/id_ed25519_<short name>` |
 | `--gitlab [host]` | Use glab in this folder. Default: `gitlab.com` |

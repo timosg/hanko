@@ -14,7 +14,7 @@ pub fn home_dir() -> Result<PathBuf, String> {
     std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
-        .ok_or_else(|| "HOME ist nicht gesetzt".to_string())
+        .ok_or_else(|| "HOME is not set".to_string())
 }
 
 /// hanko's data folder, the same one for CLI and window:
@@ -39,9 +39,19 @@ pub fn expand_tilde_with(path: &str, home: &Path) -> Result<PathBuf, String> {
     } else if let Some(rest) = path.strip_prefix("~/") {
         Ok(home.join(rest))
     } else if path.starts_with('~') {
-        Err(format!("Pfad wird nicht unterstützt: {path}"))
+        Err(format!("This path is not supported: {path}"))
     } else {
         Ok(PathBuf::from(path))
+    }
+}
+
+/// A path as an argument in a command hanko suggests, quoted if a shell would split or read it.
+/// Also `~/…`: hanko expands that itself.
+pub fn shell_arg(path: &str) -> String {
+    if path.chars().all(|c| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | '@' | '~' | ':')) {
+        path.to_string()
+    } else {
+        format!("'{}'", path.replace('\'', r"'\''"))
     }
 }
 
@@ -126,7 +136,7 @@ pub fn resolve_bin(name: &str) -> Result<PathBuf, String> {
         .iter()
         .map(|dir| Path::new(dir).join(name))
         .find(|p| is_executable(p))
-        .ok_or_else(|| format!("`{name}` nicht gefunden (gesucht in {})", BIN_DIRS.join(", ")))
+        .ok_or_else(|| format!("`{name}` not found (looked in {})", BIN_DIRS.join(", ")))
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -178,6 +188,13 @@ mod tests {
         assert_eq!(tidy_with("/../..", home), "/");
         assert_eq!(tidy_with("relative/x", home), "relative/x");
         assert_eq!(tidy_with("~x/y", home), "~x/y");
+    }
+
+    #[test]
+    fn suggested_commands_are_quoted_when_needed() {
+        assert_eq!(shell_arg("~/code/x/"), "~/code/x/");
+        assert_eq!(shell_arg("~/Meine Projekte/"), "'~/Meine Projekte/'");
+        assert_eq!(shell_arg("~/it's/"), r"'~/it'\''s/'");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-// "hanko vollständig entfernen": shows exactly what will be undone, does it, and reports
+// "Remove hanko completely": shows exactly what will be undone, does it, and reports
 // what happened (backups, kept SSH keys, anything that failed).
 import { useState, type ReactNode } from "react";
 import { CheckIcon, KeyRoundIcon, TrashIcon, TriangleAlertIcon } from "lucide-react";
@@ -66,23 +66,22 @@ export function UninstallSection({ onDone }: { onDone: () => void }) {
     <>
       <div className="flex flex-wrap items-center gap-3">
         <Muted className="min-w-60 flex-1">
-          Macht alles rückgängig, was hanko auf diesem Mac geändert hat, damit du das Programm danach einfach löschen kannst. SSH-Schlüssel und Sicherungen
-          bleiben.
+          Undoes everything hanko changed on this Mac, so that you can simply delete the program afterwards. SSH keys and backups stay.
         </Muted>
         <Button variant="outline" size="sm" className="text-destructive" onClick={start}>
-          <TrashIcon /> hanko vollständig entfernen …
+          <TrashIcon /> Remove hanko completely…
         </Button>
       </div>
 
       <AlertDialog open={open} onOpenChange={(o) => !busy && (o ? setOpen(true) : close())}>
         <AlertDialogContent className="max-h-[85vh] overflow-y-auto data-[size=default]:sm:max-w-lg">
           <AlertDialogHeader className="text-left sm:text-left">
-            <AlertDialogTitle>{report ? "hanko ist entfernt" : "hanko vollständig entfernen?"}</AlertDialogTitle>
+            <AlertDialogTitle>{report ? "hanko is removed" : "Remove hanko completely?"}</AlertDialogTitle>
             <AlertDialogDescription render={<div />} className="flex flex-col gap-3 text-left">
-              {error && <ErrorPanel error={parseError(error, "Entfernen fehlgeschlagen")} />}
+              {error && <ErrorPanel error={parseError(error, "Could not remove hanko")} />}
               {!report && !plan && !error && (
                 <span className="flex items-center gap-2">
-                  <Spinner /> Prüfe, was hanko geändert hat …
+                  <Spinner /> Checking what hanko changed…
                 </span>
               )}
               {!report && plan && <PlanList plan={plan} nothing={!!nothing} />}
@@ -93,17 +92,17 @@ export function UninstallSection({ onDone }: { onDone: () => void }) {
             {report ? (
               <>
                 <Button variant="outline" onClick={close}>
-                  Schließen
+                  Close
                 </Button>
-                <Button onClick={() => api.quitApp()}>hanko beenden</Button>
+                <Button onClick={() => api.quitApp()}>Quit hanko</Button>
               </>
             ) : (
               <>
                 <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
-                  Abbrechen
+                  Cancel
                 </Button>
                 <Button variant="destructive" disabled={!plan || busy} onClick={run}>
-                  {busy && <Spinner />} Alles entfernen
+                  {busy && <Spinner />} Remove everything
                 </Button>
               </>
             )}
@@ -128,29 +127,29 @@ const code = (s: string) => <code className="font-mono text-[0.8rem] text-foregr
 function PlanList({ plan, nothing }: { plan: UninstallPlan; nothing: boolean }) {
   return (
     <>
-      <span>{nothing ? "hanko hat an deiner Konfiguration nichts geändert. Es bleibt nur hankos eigener Datenordner zu löschen." : "Das passiert, jeweils mit Sicherung vorher:"}</span>
+      <span>{nothing ? "hanko changed nothing in your configuration. Only its own data folder is left to delete." : "This will happen. hanko makes a backup before each change:"}</span>
       <ul className="flex flex-col gap-1.5">
         {plan.restoreRules.map(([dir, file]) => (
           <Item key={dir}>
-            {code(dir)} nutzt wieder deine eigene Regel mit {code(file)}, wie vor hanko
+            {code(dir)} uses your own rule with {code(file)} again, as before hanko
           </Item>
         ))}
-        {plan.gitconfigBlock && <Item>hanko-Block aus {code("~/.gitconfig")} entfernen. Andere Ordner nutzen danach deine Standard-Identität</Item>}
+        {plan.gitconfigBlock && <Item>Remove the hanko block from {code("~/.gitconfig")}. Other folders then use your default identity</Item>}
         {plan.managedFiles.map((f) => (
-          <Item key={f}>{code(f)} löschen</Item>
+          <Item key={f}>Delete {code(f)}</Item>
         ))}
         {plan.logins.map((l) => (
           <Item key={`${l.folder}:${l.cli}`}>
-            {l.cli} in „{l.folder}“ abmelden ({l.host}), Token aus dem Schlüsselbund entfernen
+            Sign out of {l.cli} in “{l.folder}” ({l.host}) and remove the token from the keychain
           </Item>
         ))}
-        {plan.shellBlock && <Item>hanko-Block aus den Startdateien der Shell entfernen</Item>}
-        {plan.wrapper && <Item>Startskripte für glab und gh löschen</Item>}
-        <Item>{code(plan.dataDir)} löschen (Ordnerliste, Einstellungen)</Item>
+        {plan.shellBlock && <Item>Remove the hanko block from the startup files of the shell</Item>}
+        {plan.wrapper && <Item>Delete the wrappers for glab and gh</Item>}
+        <Item>Delete {code(plan.dataDir)} (list of folders, settings)</Item>
       </ul>
       {plan.sshKeys.length > 0 && (
         <span className="flex flex-col gap-1">
-          <span>Bleiben, weil sie vielleicht schon bei GitLab oder GitHub eingetragen sind:</span>
+          <span>These stay, because you may have added them to GitLab or GitHub:</span>
           <ul className="flex flex-col gap-1">
             {plan.sshKeys.map((k) => (
               <Item key={k} icon={<KeyRoundIcon />}>
@@ -160,7 +159,7 @@ function PlanList({ plan, nothing }: { plan: UninstallPlan; nothing: boolean }) 
           </ul>
         </span>
       )}
-      <span>Sicherungen ({code("~/.gitconfig.bak-…")}, {code("~/.zshrc.bak-…")}) bleiben ebenfalls.</span>
+      <span>Backups ({code("~/.gitconfig.bak-…")}, {code("~/.zshrc.bak-…")}) stay too.</span>
     </>
   );
 }
@@ -180,11 +179,11 @@ function ReportList({ report }: { report: UninstallReport }) {
           </Item>
         ))}
       </ul>
-      {report.backups.length > 0 && <span>Sicherungen: {report.backups.map((b, i) => <span key={b}>{i > 0 && ", "}{code(b)}</span>)}</span>}
-      {report.keptSshKeys.length > 0 && <span>Behalten: {report.keptSshKeys.map((k, i) => <span key={k}>{i > 0 && ", "}{code(k)}</span>)}</span>}
+      {report.backups.length > 0 && <span>Backups: {report.backups.map((b, i) => <span key={b}>{i > 0 && ", "}{code(b)}</span>)}</span>}
+      {report.keptSshKeys.length > 0 && <span>Kept: {report.keptSshKeys.map((k, i) => <span key={k}>{i > 0 && ", "}{code(k)}</span>)}</span>}
       <span className="font-medium text-foreground">
-        {report.errors.length ? "Fast alles erledigt, siehe oben. " : ""}Du kannst hanko jetzt beenden und in den Papierkorb ziehen. Neue Terminal-Fenster nutzen
-        wieder die normale glab- und gh-Konfiguration.
+        {report.errors.length ? "Almost everything is done, see above. " : ""}You can now quit hanko and move it to the Trash. New terminal windows use the normal
+        glab and gh configuration again.
       </span>
     </>
   );

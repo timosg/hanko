@@ -18,6 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { SheetHeader } from "@/ProfileDetail";
+import { shortName } from "@/lib/names";
 import { useKeyExists } from "@/lib/use-key-exists";
 import { cn } from "@/lib/utils";
 
@@ -25,14 +26,6 @@ type KeyMode = "new" | "existing" | "none";
 /** Select value for a key path typed by hand. */
 const OTHER_KEY = "other";
 type Progress = { label: string; state: DotState; detail?: string };
-
-/** Turns the last folder name into a profile name the backend accepts. */
-const nameFromDir = (dir: string) =>
-  (dir.replace(/\/+$/, "").split("/").pop() ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^[^a-z0-9]+/, "")
-    .slice(0, 64);
 
 export function NewFolder(props: { defaultName?: string | null; globalKey?: string | null; profiles: ProfileView[]; onCreated: () => void; onAuth: (profileId: string, s: AuthStatus) => void; onOpen: (p: ProfileView) => void; onClose: () => void }) {
   const [dir, setDir] = useState("~/Documents/code/");
@@ -65,7 +58,7 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
       .catch(() => setLogins([]));
   }, []);
 
-  const profileName = nameTouched ? name : nameFromDir(dir);
+  const profileName = nameTouched ? name : shortName(dir);
   const newKeyPath = `~/.ssh/id_ed25519_${profileName || "<name>"}`;
   const newKeyExists = useKeyExists(profileName ? newKeyPath : null) === true;
   // Keys of other folders can lie outside ~/.ssh.
@@ -92,10 +85,10 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
     // Ask again now: the check above may not have answered yet.
     const generateKey = keyMode === "new" && !(await api.sshKeyExists(newKeyPath).catch(() => newKeyExists));
     const steps: Progress[] = [
-      { label: "Profil anlegen", state: "skip" },
-      ...(generateKey ? [{ label: "SSH-Schlüssel erzeugen", state: "skip" as const }] : []),
-      { label: "Für den Ordner aktivieren", state: "skip" },
-      ...(login ? [{ label: `Bei ${hostLabel} anmelden`, state: "skip" as const }] : []),
+      { label: "Save folder", state: "skip" },
+      ...(generateKey ? [{ label: "Create SSH key", state: "skip" as const }] : []),
+      { label: "Activate folder", state: "skip" },
+      ...(login ? [{ label: `Sign in to ${hostLabel}`, state: "skip" as const }] : []),
     ];
     setProgress(steps);
     let i = 0;
@@ -151,7 +144,7 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
 
   return (
     <>
-      <SheetHeader title={result ? (result.ok ? "Fertig" : "Fast fertig") : "Neuer Ordner"} onClose={props.onClose} />
+      <SheetHeader title={result ? (result.ok ? "Done" : "Almost done") : "New folder"} onClose={props.onClose} />
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto max-w-2xl p-5">
           <AnimatePresence mode="wait" initial={false}>
@@ -164,7 +157,7 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
                         {s.state === "loading" ? <Spinner className="size-3.5" /> : <StatusDot state={s.state} className="mx-[0.2rem]" />}
                         <span className={cn(s.state === "skip" && "text-muted-foreground")}>{s.label}</span>
                       </span>
-                      {s.detail && <ErrorPanel className="ml-6" error={parseError(s.detail, `${s.label}: fehlgeschlagen`)} />}
+                      {s.detail && <ErrorPanel className="ml-6" error={parseError(s.detail, `${s.label}: failed`)} />}
                     </li>
                   ))}
                 </ul>
@@ -172,8 +165,8 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
               </motion.div>
             ) : (
               <motion.form key="form" onSubmit={submit} initial={false} exit={{ opacity: 0, y: -4 }} className="flex flex-col gap-7">
-                <Step n={1} title="Welcher Ordner?" text="Gilt für alle Git-Repos darin, auch für neue.">
-                  <Field label="Pfad">
+                <Step n={1} title="Which folder?" text="Applies to every Git repo inside it, including new ones.">
+                  <Field label="Path">
                     <div className="flex gap-1.5">
                       <Input className="h-8 min-w-0 flex-1 font-mono text-[0.85rem]" value={dir} onChange={(e) => setDir(e.target.value)} required autoFocus spellCheck={false} />
                       <Button
@@ -184,14 +177,14 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
                           api
                             .pickFolder(dir)
                             .then((d) => d && setDir(d))
-                            .catch((e) => toast.error("Ordnerauswahl ließ sich nicht öffnen. Trag den Pfad von Hand ein.", { description: errorText(e) }))
+                            .catch((e) => toast.error("Could not open the folder picker. Enter the path by hand.", { description: errorText(e) }))
                         }
                       >
-                        <FolderOpenIcon /> Wählen…
+                        <FolderOpenIcon /> Choose…
                       </Button>
                     </div>
                   </Field>
-                  <Field label="Kurzname" hint="So heißt der Ordner in hanko.">
+                  <Field label="Short name" hint="What hanko calls this folder.">
                     <Input
                       className="h-8 text-xs"
                       value={profileName}
@@ -199,49 +192,49 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
                         setNameTouched(true);
                         setName(e.target.value);
                       }}
-                      placeholder="kunde"
+                      placeholder="client"
                       required
                     />
                   </Field>
                 </Step>
 
-                <Step n={2} title="Wer bist du dort?" text="So erscheinst du in den Commits dieser Repos.">
+                <Step n={2} title="Who are you there?" text="This is how you appear in the commits of these repos.">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Field label="Name">
-                      <Input className="h-8 text-xs" value={gitName} onChange={(e) => setGitName(e.target.value)} placeholder="Vorname Nachname" required />
+                      <Input className="h-8 text-xs" value={gitName} onChange={(e) => setGitName(e.target.value)} placeholder="First Last" required />
                     </Field>
-                    <Field label="E-Mail">
-                      <Input className="h-8 text-xs" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@firma.de" required />
+                    <Field label="Email">
+                      <Input className="h-8 text-xs" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@work.example" required />
                     </Field>
                   </div>
                 </Step>
 
-                <Step n={3} title="SSH-Schlüssel" text="Damit Push und Pull in diesem Ordner mit dem richtigen Schlüssel laufen.">
-                  <div role="radiogroup" aria-label="SSH-Schlüssel" className="flex flex-col gap-1.5">
-                    <Choice checked={keyMode === "new"} onSelect={() => setKeyMode("new")} title="Neuen Schlüssel erzeugen" badge="empfohlen">
+                <Step n={3} title="SSH key" text="So push and pull use the right key in this folder.">
+                  <div role="radiogroup" aria-label="SSH key" className="flex flex-col gap-1.5">
+                    <Choice checked={keyMode === "new"} onSelect={() => setKeyMode("new")} title="Create a new key" badge="recommended">
                       <span className="font-mono">{newKeyPath}</span>
-                      {newKeyExists && " gibt es schon und wird verwendet."}
+                      {newKeyExists && " already exists and will be used."}
                     </Choice>
                     <Choice
                       checked={keyMode === "existing"}
                       onSelect={() => setKeyMode("existing")}
-                      title="Vorhandenen Schlüssel nehmen"
+                      title="Use an existing key"
                     >
-                      Etwa aus einem anderen Ordner oder aus ~/.ssh.
+                      For example from another folder or from ~/.ssh.
                     </Choice>
                     {keyMode === "existing" && keys && (
                       <div className="ml-7 flex flex-col gap-1.5">
                         <Select
-                          items={[...knownKeys.map((k) => ({ value: k, label: k })), { value: OTHER_KEY, label: "Anderer Pfad…" }]}
+                          items={[...knownKeys.map((k) => ({ value: k, label: k })), { value: OTHER_KEY, label: "Another path…" }]}
                           value={keyChoice}
                           onValueChange={(v) => setPickedKey(String(v))}
                         >
-                          <SelectTrigger aria-label="Schlüssel" className="h-8 w-full font-mono text-[0.85rem]">
+                          <SelectTrigger aria-label="Key" className="h-8 w-full font-mono text-[0.85rem]">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
                             {knownKeys.map((k) => {
-                              const about = [keys.find((x) => x.path === k)?.comment, usedBy(k).length > 0 && `genutzt in ${usedBy(k).join(", ")}`].filter(Boolean).join(" · ");
+                              const about = [keys.find((x) => x.path === k)?.comment, usedBy(k).length > 0 && `used in ${usedBy(k).join(", ")}`].filter(Boolean).join(" · ");
                               return (
                                 <SelectItem key={k} value={k} className="text-[0.85rem]">
                                   <span className="font-mono">{k}</span>
@@ -250,13 +243,13 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
                               );
                             })}
                             <SelectItem value={OTHER_KEY} className="text-[0.85rem]">
-                              Anderer Pfad…
+                              Another path…
                             </SelectItem>
                           </SelectContent>
                         </Select>
                         {keyChoice === OTHER_KEY && (
                           <Input
-                            aria-label="Pfad zum privaten Schlüssel"
+                            aria-label="Path to the private key"
                             className="h-8 font-mono text-[0.85rem]"
                             value={otherKey}
                             onChange={(e) => setOtherKey(e.target.value)}
@@ -266,23 +259,23 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
                             autoComplete="off"
                           />
                         )}
-                        {existingKeyFound === false && <Muted className="text-amber-700 dark:text-amber-400">Dort liegt keine Schlüsseldatei.</Muted>}
+                        {existingKeyFound === false && <Muted className="text-amber-700 dark:text-amber-400">There is no key file at this path.</Muted>}
                         {existingUsedBy.length > 0 && (
                           <Muted>
-                            Auch in {existingUsedBy.join(", ")} genutzt. Beim Git-Server gehört ein Schlüssel zu genau einem Konto: Für ein anderes Konto auf demselben Server
-                            brauchst du einen eigenen.
+                            Also used in {existingUsedBy.join(", ")}. On a Git server, a key belongs to exactly one account, so another account on the same server needs
+                            its own key.
                           </Muted>
                         )}
                       </div>
                     )}
-                    <Choice checked={keyMode === "none"} onSelect={() => setKeyMode("none")} title="Keinen eigenen Schlüssel">
-                      Es gilt deine normale SSH-Einstellung.
+                    <Choice checked={keyMode === "none"} onSelect={() => setKeyMode("none")} title="No key of its own">
+                      Your normal SSH settings apply.
                     </Choice>
                   </div>
                 </Step>
 
-                <Step n={4} title="Anmeldung für glab oder gh" text="Optional. Damit Befehle wie glab mr create oder gh pr create funktionieren. Die Anmeldung gilt nur in diesem Ordner.">
-                  <div role="radiogroup" aria-label="Plattform" className="flex flex-wrap gap-1.5">
+                <Step n={4} title="Sign-in for glab or gh" text="Optional. Needed for commands such as glab mr create or gh pr create. The sign-in applies only in this folder.">
+                  <div role="radiogroup" aria-label="Platform" className="flex flex-wrap gap-1.5">
                     {(["none", "gitlab", "github"] as const).map((f) => (
                       <button
                         key={f}
@@ -299,7 +292,7 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
                           forge === f ? "border-foreground/40 bg-muted font-medium" : "text-muted-foreground hover:text-foreground",
                         )}
                       >
-                        {f === "none" ? "Später" : `${forgeInfo[f].label} (${forgeInfo[f].cli})`}
+                        {f === "none" ? "Later" : `${forgeInfo[f].label} (${forgeInfo[f].cli})`}
                       </button>
                     ))}
                   </div>
@@ -321,7 +314,7 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
                               spellCheck={false}
                             />
                           </Field>
-                          <Field label="Token" hint={host.trim() ? undefined : "Leer lassen, um dich später anzumelden."}>
+                          <Field label="Token" hint={host.trim() ? undefined : "Leave empty to sign in later."}>
                             <TokenInput ref={tokenRef} forge={forge} />
                           </Field>
                           {host.trim() && <TokenHelp forge={forge} host={host.trim()} />}
@@ -333,10 +326,10 @@ export function NewFolder(props: { defaultName?: string | null; globalKey?: stri
 
                 <div className="flex justify-end gap-1.5 border-t pt-4">
                   <Button type="button" variant="ghost" onClick={props.onClose}>
-                    Abbrechen
+                    Cancel
                   </Button>
                   <Button type="submit" disabled={running}>
-                    Einrichten
+                    Set up
                   </Button>
                 </div>
               </motion.form>
@@ -358,7 +351,7 @@ function Done(props: { result: { profile: ProfileView; publicKey: string | null;
       setTimeout(() => setCopied(false), 1600);
     } catch {
       // Fall back to the backend, which uses pbcopy.
-      await api.copyPublicKey(profile.id).then(() => setCopied(true), (e) => toast.error("Kopieren fehlgeschlagen", { description: errorText(e) }));
+      await api.copyPublicKey(profile.id).then(() => setCopied(true), (e) => toast.error("Could not copy", { description: errorText(e) }));
     }
   };
   return (
@@ -366,34 +359,34 @@ function Done(props: { result: { profile: ProfileView; publicKey: string | null;
       <p className="text-sm">
         {ok ? (
           <>
-            Commits in <span className="font-mono text-[0.85rem]">{profile.directory}</span> laufen jetzt als{" "}
+            Commits in <span className="font-mono text-[0.85rem]">{profile.directory}</span> now use{" "}
             <span className="font-medium">{profile.gitUserEmail}</span>.
           </>
         ) : (
-          "Der Ordner ist angelegt, ein Schritt hat nicht geklappt. Du kannst ihn im Ordner nachholen."
+          "The folder is saved, but one step failed. You can finish it in the folder."
         )}
       </p>
       {publicKey && (
         <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
-          <p className="text-xs font-medium">Noch ein Schritt: den neuen Schlüssel eintragen</p>
+          <p className="text-xs font-medium">One more step: add the new key</p>
           <Muted>
             {profile.forge && profile.forgeHost
-              ? `Auf ${profile.forgeHost} unter Einstellungen → SSH Keys einfügen.`
-              : "Bei deinem Git-Server unter Einstellungen → SSH Keys einfügen."}
+              ? `Paste it on ${profile.forgeHost} under Settings → SSH Keys.`
+              : "Paste it on your Git server under Settings → SSH Keys."}
           </Muted>
           <code className="selectable rounded bg-muted px-2 py-1.5 font-mono text-[0.77rem] break-all">{publicKey}</code>
           <Button size="sm" variant="outline" className="w-fit" onClick={copy}>
             {copied ? <CheckIcon className="text-emerald-500" /> : <CopyIcon />}
-            {copied ? "Kopiert" : "Public Key kopieren"}
+            {copied ? "Copied" : "Copy public key"}
           </Button>
           {profile.sshKeyPath && <PassphraseHint keyPath={profile.sshKeyPath} />}
         </div>
       )}
       <div className="flex justify-end gap-1.5">
         <Button variant="ghost" onClick={props.onClose}>
-          <XIcon /> Schließen
+          <XIcon /> Close
         </Button>
-        <Button onClick={props.onOpen}>Ordner öffnen</Button>
+        <Button onClick={props.onOpen}>Open folder</Button>
       </div>
     </motion.div>
   );

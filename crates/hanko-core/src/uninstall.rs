@@ -1,4 +1,4 @@
-//! "hanko vollständig entfernen": undoes everything hanko changed, so the app
+//! "Remove hanko completely": undoes everything hanko changed, so the app
 //! can be thrown away and the machine is back to its state before hanko.
 //!
 //! Order: Git first (one write, aborts everything on failure), then the
@@ -157,25 +157,25 @@ fn foreign_entries(base: &Path) -> std::io::Result<Vec<String>> {
 /// holding nothing but hanko's own entries, also inside `bin` and `cli`. A missing folder is fine.
 pub fn check_data_dir(dir: &std::path::Path, home: &std::path::Path) -> Result<(), String> {
     let shown = paths::contract_tilde_with(&dir.to_string_lossy(), home);
-    let refuse = |why: &str| Err(format!("{shown} wird nicht gelöscht: {why}\nhanko hat nichts geändert. Ist HANKO_DATA_DIR richtig gesetzt?"));
+    let refuse = |why: &str| Err(format!("{shown} will not be deleted: {why}\nNothing was changed. Is HANKO_DATA_DIR set correctly?"));
     let meta = match std::fs::symlink_metadata(dir) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(format!("{shown}: {e}")),
     };
     if !meta.is_dir() {
-        return refuse("kein Ordner (oder ein Symlink)");
+        return refuse("not a folder (or a symlink)");
     }
     let real = std::fs::canonicalize(dir).map_err(|e| format!("{shown}: {e}"))?;
     let real_home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
     if real.parent().is_none() || real_home.starts_with(&real) {
-        return refuse("das ist der Home-Ordner oder ein Ordner darüber");
+        return refuse("this is the home folder or a folder above it");
     }
-    let mut list = foreign_entries(&real).map_err(|e| format!("{shown} lesen: {e}"))?;
+    let mut list = foreign_entries(&real).map_err(|e| format!("Could not read {shown}: {e}"))?;
     if !list.is_empty() {
         list.sort();
         list.truncate(5);
-        return refuse(&format!("dort liegen Dateien, die nicht von hanko sind ({})", list.join(", ")));
+        return refuse(&format!("it holds files that do not belong to hanko ({})", list.join(", ")));
     }
     Ok(())
 }
@@ -206,15 +206,15 @@ pub fn run(g: &GitConfigPaths, scope: &CliScope, profiles: &[Profile]) -> Result
     let handed_back = adopted(g, profiles, &entries);
     if let Some(b) = g.release_all(&handed_back)? {
         r.backups.push(tilde(g, &b));
-        r.done.push("hanko-Block aus ~/.gitconfig entfernt".into());
+        r.done.push("Removed the hanko block from ~/.gitconfig".into());
         for (dir, file) in &handed_back {
-            r.done.push(format!("{dir} nutzt wieder deine eigene Regel mit {file}"));
+            r.done.push(format!("{dir} uses your own rule with {file} again"));
         }
     }
     for f in managed_files(g, profiles) {
         match std::fs::remove_file(&f) {
-            Ok(()) => r.done.push(format!("{} gelöscht", tilde(g, &f))),
-            Err(e) => r.errors.push(format!("{} löschen: {e}", tilde(g, &f))),
+            Ok(()) => r.done.push(format!("Deleted {}", tilde(g, &f))),
+            Err(e) => r.errors.push(format!("Could not delete {}: {e}", tilde(g, &f))),
         }
     }
 
@@ -225,8 +225,8 @@ pub fn run(g: &GitConfigPaths, scope: &CliScope, profiles: &[Profile]) -> Result
             continue;
         }
         match scope.folder_purge(p, profiles) {
-            Ok(()) => r.done.push(format!("{} in „{}“ abgemeldet ({host})", forge.cli(), p.name)),
-            Err(e) => r.errors.push(format!("{} in „{}“ abmelden: {e}", forge.cli(), p.name)),
+            Ok(()) => r.done.push(format!("Signed out of {} in “{}” ({host})", forge.cli(), p.name)),
+            Err(e) => r.errors.push(format!("Could not sign out of {} in “{}”: {e}", forge.cli(), p.name)),
         }
     }
 
@@ -237,13 +237,13 @@ pub fn run(g: &GitConfigPaths, scope: &CliScope, profiles: &[Profile]) -> Result
         Ok(c) => {
             r.backups.extend(c.backups);
             if had_links {
-                r.done.push(format!("Links in {} entfernt", c.status.link_dir));
+                r.done.push(format!("Removed the links in {}", c.status.link_dir));
             }
             if !had.is_empty() {
-                r.done.push(format!("hanko-Block aus {} entfernt", had.join(", ")));
+                r.done.push(format!("Removed the hanko block from {}", had.join(", ")));
             }
         }
-        Err(e) => r.errors.push(format!("Wrapper entfernen: {e}")),
+        Err(e) => r.errors.push(format!("Could not remove the wrappers: {e}")),
     }
 
     // 4. hanko's own data: folder list, CLI configs, profiles.json.
@@ -254,8 +254,8 @@ pub fn run(g: &GitConfigPaths, scope: &CliScope, profiles: &[Profile]) -> Result
             r.errors.push(e);
         } else {
             match std::fs::remove_dir_all(dir) {
-                Ok(()) => r.done.push(format!("{} gelöscht", tilde(g, dir))),
-                Err(e) => r.errors.push(format!("{} löschen: {e}", tilde(g, dir))),
+                Ok(()) => r.done.push(format!("Deleted {}", tilde(g, dir))),
+                Err(e) => r.errors.push(format!("Could not delete {}: {e}", tilde(g, dir))),
             }
         }
     }
@@ -294,9 +294,9 @@ mod tests {
         fs::write(home.join(".gitconfig"), format!("{BEGIN}\n[includeIf \"gitdir:~/a/\"]\n    path = ~/.gitconfig-a\n{END}\n")).unwrap();
         let g = GitConfigPaths { home: home.clone() };
         for (base, why) in [
-            (home.clone(), "Home-Ordner"),
-            (tmp.path().to_path_buf(), "Home-Ordner"),
-            (home.join("code"), "nicht von hanko sind (main.rs)"),
+            (home.clone(), "home folder"),
+            (tmp.path().to_path_buf(), "home folder"),
+            (home.join("code"), "do not belong to hanko (main.rs)"),
         ] {
             let scope = CliScope { base: base.clone(), home: home.clone() };
             let e = run(&g, &scope, &[]).unwrap_err();
@@ -308,7 +308,7 @@ mod tests {
         fs::create_dir_all(&real).unwrap();
         std::os::unix::fs::symlink(&real, tmp.path().join("link")).unwrap();
         let scope = CliScope { base: tmp.path().join("link"), home: home.clone() };
-        assert!(run(&g, &scope, &[]).unwrap_err().contains("Symlink"));
+        assert!(run(&g, &scope, &[]).unwrap_err().contains("symlink"));
         // Nothing was touched.
         assert!(home.join("code/main.rs").exists() && real.exists());
         assert!(fs::read_to_string(home.join(".gitconfig")).unwrap().contains(BEGIN));
@@ -340,7 +340,7 @@ mod tests {
             let scope = CliScope { base: base.clone(), home: home.clone() };
             let r = run(&g, &scope, &[]);
             assert!(path.exists(), "{file} was deleted");
-            assert!(r.unwrap_err().contains("nicht von hanko sind"), "{file}");
+            assert!(r.unwrap_err().contains("do not belong to hanko"), "{file}");
             assert!(plan(&g, &scope, &[]).is_err());
         }
     }

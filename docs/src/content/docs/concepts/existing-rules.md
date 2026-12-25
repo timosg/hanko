@@ -5,15 +5,15 @@ sidebar:
   order: 4
 ---
 
-If you already have `includeIf` rules in `~/.gitconfig`, hanko shows them as normal folders. The app marks them *von dir eingerichtet*
-(set up by you). hanko does not change them until you adopt them.
+If you already have `includeIf` rules in `~/.gitconfig`, hanko shows them as normal folders. The app marks them
+*set up by you*. hanko does not change them until you adopt them.
 
 ```sh
 hanko rules                 # all rules, including your own
 hanko adopt ~/code/client   # adopt a rule of your own
 ```
 
-In the app, click **Bearbeiten** (Edit). The first time, the app asks before it adopts the rule.
+In the app, click **Edit**. The first time, the app asks before it adopts the rule.
 
 ## What happens when you adopt a rule
 
@@ -39,6 +39,6 @@ and names the folder you need to adopt first. The same applies when you use `han
 ## What you can adopt
 
 - Only `gitdir:` rules for a fixed folder, without wildcards such as `*` or `**`.
-- A key in `core.sshCommand` must be an absolute path or start with `~/`, without quotes or variables.
+- A key in `core.sshCommand` must be an absolute path or start with `~/`, without quotes, spaces or variables.
 
-hanko lists all other rules but leaves them unchanged. In the app, you find them under **Technische Details** (Technical details).
+hanko lists all other rules but leaves them unchanged. In the app, you find them under **Technical details**.

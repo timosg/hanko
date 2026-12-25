@@ -9,8 +9,7 @@ sidebar:
 hanko uninstall
 ```
 
-In the app, open **Technische Details** (Technical details) and choose **hanko vollständig entfernen** (Remove hanko completely). Both ways
-show you first what will happen.
+In the app, click **~/.gitconfig** at the top right and choose **Remove hanko completely**. Both ways show you first what will happen.
 
 Close the app before you run the command. If it is still open, the command stops without changing anything.
 

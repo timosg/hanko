@@ -38,6 +38,8 @@ Host *
 Use `--ssh-key <path>` with `hanko add`, or pick a key in the app. The app lists the keys in `~/.ssh` and those of your other folders, and
 accepts any other path. On a Git server, a key belongs to exactly one account, so a second account on the same server needs its own key.
 
+The path of a key cannot contain spaces, because Git passes it to a shell. The folder itself can.
+
 ## How hanko checks the connection
 
 `hanko check` runs `ssh -T git@<host>` with the folder's key, using `BatchMode=yes` and `StrictHostKeyChecking=yes`:

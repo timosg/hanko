@@ -37,9 +37,9 @@ class Hanko < Formula
 
   def caveats
     <<~EOS
-      Oberfläche öffnen:                hanko app
-      gh und glab pro Ordner:           hanko shell install
-      Vor dem Deinstallieren aufräumen: hanko uninstall
+      Open the app:              hanko app
+      gh and glab per folder:    hanko shell install
+      Clean up before removing:  hanko uninstall
     EOS
   end
 

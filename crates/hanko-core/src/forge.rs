@@ -95,7 +95,7 @@ impl AuthStatus {
             authenticated: false,
             user: None,
             accounts: vec![],
-            lines: vec![format!("x Nicht bei {host} angemeldet")],
+            lines: vec![format!("x Not signed in to {host}")],
         }
     }
 
@@ -199,8 +199,8 @@ pub fn stored_token(cfg: &Cfg, forge: Forge, host: &str, user: Option<&str>) -> 
     if expires {
         wipe(&mut token);
         return Err(format!(
-            "Diese Anmeldung bei {host} lässt sich nicht übernehmen\n{} erneuert ihr Token laufend (Anmeldung über den Browser), eine Kopie würde bald \
-             nicht mehr gelten. Bitte ein eigenes Token für den Ordner erstellen. Es wurde nichts geändert.",
+            "This sign-in to {host} cannot be reused\n{} keeps renewing its token (browser sign-in), so a copy would soon stop \
+             working. Please create a token for this folder. Nothing was changed.",
             forge.cli()
         ));
     }
@@ -237,7 +237,7 @@ pub fn check_token(forge: Forge, host: &str, token: &str) -> Result<String, Stri
     let out = out?;
     if !out.success() {
         let err = redact(&out.combined(), token);
-        return Err(format!("{host} ist nicht erreichbar\nhanko konnte das Token nicht prüfen und hat nichts geändert.{DETAILS}{err}"));
+        return Err(format!("{host} cannot be reached\nhanko could not check the token. Nothing was changed.{DETAILS}{err}"));
     }
     parse_token_check(forge, host, &redact(&proc::strip_ansi(&out.stdout), token))
 }
@@ -262,14 +262,14 @@ pub fn parse_token_check(forge: Forge, host: &str, out: &str) -> Result<String, 
     let login = serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .and_then(|v| v.get(field)?.as_str().map(str::to_string))
-        .ok_or_else(|| format!("{host} hat unerwartet geantwortet\nIst das wirklich ein {}-Server?{DETAILS}{body}", forge.label()))?;
+        .ok_or_else(|| format!("Unexpected answer from {host}\nIs this really a {} server?{DETAILS}{body}", forge.label()))?;
     validate_login(&login)?;
     if forge == Forge::Github && !scopes.is_empty() {
         let have: Vec<&str> = scopes.split(',').map(str::trim).collect();
         let missing: Vec<&str> = ["repo", "read:org"].into_iter().filter(|s| !have.contains(s)).collect();
         if !missing.is_empty() {
             return Err(format!(
-                "Dem Token fehlen Rechte: {}\ngh braucht repo und read:org. Es wurde nichts gespeichert und nichts geändert.{DETAILS}Scopes des Tokens: {scopes}",
+                "The token is missing permissions: {}\ngh needs repo and read:org. Nothing was saved or changed.{DETAILS}Scopes of the token: {scopes}",
                 missing.join(", ")
             ));
         }
@@ -281,7 +281,7 @@ pub fn open_token_page(forge: Forge, host: &str) -> Result<(), String> {
     let open = paths::resolve_bin("open")?;
     let url = forge.token_page_url(host);
     let out = proc::run(&open, &[&url], None, Duration::from_secs(10))?;
-    if out.success() { Ok(()) } else { Err(format!("Browser öffnen fehlgeschlagen: {}", out.combined())) }
+    if out.success() { Ok(()) } else { Err(format!("Could not open the browser: {}", out.combined())) }
 }
 
 // ---- shared helpers for the CLI modules ----
@@ -308,10 +308,10 @@ pub fn redact(text: &str, token: &str) -> String {
 
 pub fn validate_token(token: &str) -> Result<(), String> {
     if token.is_empty() {
-        return Err("Token fehlt".into());
+        return Err("The token is missing".into());
     }
     if token.len() > 1024 || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err("Token enthält ungültige Zeichen".into());
+        return Err("The token contains invalid characters".into());
     }
     Ok(())
 }
@@ -321,7 +321,7 @@ pub fn validate_login(user: &str) -> Result<(), String> {
         && user.len() <= 100
         && !user.starts_with('-')
         && user.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    if ok { Ok(()) } else { Err(format!("Ungültiger Benutzername: {:?}", proc::short(user, 40))) }
+    if ok { Ok(()) } else { Err(format!("Invalid user name: {:?}", proc::short(user, 40))) }
 }
 
 /// Separates the user-facing message of an error from technical details
@@ -338,11 +338,11 @@ pub fn run_login(cli: &str, args: &[&str], token: &str, env: &proc::Env) -> Resu
     if !out.success() {
         let msg = redact(&out.combined(), token);
         return Err(if out.timed_out {
-            format!("{cli} auth login: Zeitüberschreitung")
+            format!("{cli} auth login timed out")
         } else if msg.is_empty() {
-            format!("{cli} auth login ist fehlgeschlagen")
+            format!("{cli} auth login failed")
         } else {
-            format!("{cli} auth login ist fehlgeschlagen\n{cli} hat die Anmeldung abgebrochen. Was genau schiefging, steht in den Details.{DETAILS}{msg}")
+            format!("{cli} auth login failed\n{cli} stopped the sign-in. The details say what went wrong.{DETAILS}{msg}")
         });
     }
     Ok(out)
@@ -353,7 +353,7 @@ pub fn plaintext_warning(cli: &str, files: &[PathBuf], token: &str) -> Option<St
     files
         .iter()
         .any(|p| std::fs::read_to_string(p).map(|s| s.contains(token)).unwrap_or(false))
-        .then(|| format!("Achtung: {cli} hat das Token im Klartext in die Konfigurationsdatei geschrieben (kein Schlüsselbund verfügbar?)."))
+        .then(|| format!("Warning: {cli} wrote the token to its configuration file as plain text (no keychain available?)."))
 }
 
 /// Removes `key`'s block from a YAML file, line by line so comments and
@@ -452,11 +452,11 @@ mod tests {
         // Fine-grained GitHub tokens send no scopes header.
         assert!(parse_token_check(Forge::Github, "github.com", "{\"login\":\"x\"}\n\n200").is_ok());
         let e = parse_token_check(Forge::Github, "github.com", "{\"login\":\"x\"}\nrepo, gist\n200").unwrap_err();
-        assert!(e.starts_with("Dem Token fehlen Rechte: read:org\n"), "{e}");
+        assert!(e.starts_with("The token is missing permissions: read:org\n"), "{e}");
         let e = parse_token_check(Forge::Github, "github.com", "{\"message\":\"Bad credentials\"}\n\n401").unwrap_err();
-        assert!(e.starts_with("github.com kennt das Token nicht"), "{e}");
+        assert!(e.starts_with("github.com does not know this token"), "{e}");
         let e = parse_token_check(Forge::Gitlab, "git.x.de", "<html>\n\n200").unwrap_err();
-        assert!(e.starts_with("git.x.de hat unerwartet geantwortet"), "{e}");
+        assert!(e.starts_with("Unexpected answer from git.x.de"), "{e}");
     }
 
     #[test]

@@ -56,13 +56,13 @@ impl Instance {
 /// Takes the window's lock, for as long as the returned file lives. `None` if a window is open.
 /// Without a window of its own only for work during which none may open, like uninstalling.
 pub fn lock_window(data_dir: &Path) -> Result<Option<File>, String> {
-    fs::create_dir_all(data_dir).map_err(|e| format!("{} anlegen: {e}", data_dir.display()))?;
+    fs::create_dir_all(data_dir).map_err(|e| format!("Could not create {}: {e}", data_dir.display()))?;
     let path = data_dir.join(LOCK);
     let lock = File::options().create(true).truncate(false).write(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     match lock.try_lock() {
         Ok(()) => Ok(Some(lock)),
         Err(TryLockError::WouldBlock) => Ok(None),
-        Err(TryLockError::Error(e)) => Err(format!("{} sperren: {e}", path.display())),
+        Err(TryLockError::Error(e)) => Err(format!("Could not lock {}: {e}", path.display())),
     }
 }
 
@@ -79,7 +79,7 @@ fn lock_or_notify(data_dir: &Path, socket: &Path) -> Result<Option<File>, String
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    Err("hanko ist schon geöffnet, das Fenster antwortet aber nicht".into())
+    Err("hanko is already open, but the window does not respond".into())
 }
 
 #[cfg(test)]

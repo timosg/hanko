@@ -67,6 +67,40 @@ pub fn is_safe_path(s: &str) -> bool {
         && s.chars().all(|c| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | '@' | '~'))
 }
 
+/// For folders and identity files. They only ever end up quoted in a git config file (`"` and `\`
+/// would need escaping there) and in `folders.tsv`, never in a shell command, so unlike in
+/// [`is_safe_path`] spaces and harmless punctuation are fine. Not globs (`*`, `?`, `[`), which
+/// `gitdir:` would expand, and nothing git would cut off at the end of a line.
+pub fn is_safe_dir(s: &str) -> bool {
+    !s.ends_with(' ')
+        && (s.starts_with("~/") || s.starts_with('/'))
+        && s.chars().all(|c| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | '@' | '~' | ' ' | '(' | ')' | '&' | '\'' | ','))
+}
+
+/// A valid short name made from a folder's name: `Meine Projekte` becomes `Meine-Projekte`.
+/// `None` if nothing usable is left.
+pub fn short_name(folder: &str) -> Option<String> {
+    let mut out = String::new();
+    for c in folder.chars() {
+        match c {
+            'ä' => out.push_str("ae"),
+            'ö' => out.push_str("oe"),
+            'ü' => out.push_str("ue"),
+            'Ä' => out.push_str("Ae"),
+            'Ö' => out.push_str("Oe"),
+            'Ü' => out.push_str("Ue"),
+            'ß' => out.push_str("ss"),
+            c if c.is_ascii_alphanumeric() || matches!(c, '_' | '.') => out.push(c),
+            _ if out.is_empty() || out.ends_with('-') => {}
+            _ => out.push('-'),
+        }
+    }
+    // Only ASCII in here, so any byte is a character boundary.
+    let start = out.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
+    let name = start[..start.len().min(64)].trim_end_matches('-');
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 /// Profile ids name directories and go into `folders.tsv`: a UUID, or
 /// anything made of letters, digits and `-`.
 pub fn is_valid_id(id: &str) -> bool {
@@ -88,26 +122,26 @@ pub fn validate_host(host: &str) -> Result<String, String> {
     if is_valid_host(&h) {
         Ok(h)
     } else {
-        Err(format!("Ungültiger Hostname: {host:?}"))
+        Err(format!("Invalid host name: {host:?}"))
     }
 }
 
 pub fn validate_identity(name: &str, email: &str) -> Result<(String, String), String> {
     let name = name.trim();
     if name.is_empty() || has_control(name) {
-        return Err("Git-Name fehlt oder enthält Steuerzeichen".into());
+        return Err("The Git name is missing or contains control characters".into());
     }
     let e = email.trim();
     // Read from a file that is not UTF-8 (see `proc`): would be written back broken.
     if name.contains('\u{fffd}') || e.contains('\u{fffd}') {
-        return Err("Git-Name oder E-Mail enthält unlesbare Zeichen\nDie Git-Konfiguration ist dort nicht in UTF-8 gespeichert. Bitte neu eintragen.".into());
+        return Err("The Git name or email contains unreadable characters\nThe Git configuration there is not saved as UTF-8. Please enter them again.".into());
     }
     let email_ok = e.contains('@')
         && !e.starts_with('@')
         && !e.ends_with('@')
         && !e.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\\'));
     if !email_ok {
-        return Err("Git-E-Mail ist ungültig".into());
+        return Err("The Git email is not valid".into());
     }
     Ok((name.to_string(), e.to_string()))
 }
@@ -117,8 +151,8 @@ fn normalize_dir(dir: &str, home: &Path) -> Result<String, String> {
     if !dir.ends_with('/') {
         dir.push('/');
     }
-    if !is_safe_path(&dir) || dir == "~/" || dir == "/" {
-        return Err("Ordner: absoluter Pfad oder ~/…, ohne Leerzeichen und Sonderzeichen".into());
+    if !is_safe_dir(&dir) || dir == "~/" || dir == "/" {
+        return Err("Folder: must be an absolute path or ~/…, and cannot contain quotes, backslashes or any of * ? [ ] # ; $".into());
     }
     Ok(dir)
 }
@@ -126,7 +160,7 @@ fn normalize_dir(dir: &str, home: &Path) -> Result<String, String> {
 /// Validates and normalises a profile in place.
 pub fn normalize(mut p: Profile, home: &Path) -> Result<Profile, String> {
     if !p.id.is_empty() && !is_valid_id(&p.id) {
-        return Err(format!("Ungültige Profil-ID {:?}", p.id));
+        return Err(format!("Invalid profile ID {:?}", p.id));
     }
     p.name = p.name.trim().to_string();
     let name_ok = !p.name.is_empty()
@@ -137,7 +171,7 @@ pub fn normalize(mut p: Profile, home: &Path) -> Result<Profile, String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
     if !name_ok {
-        return Err("Name: nur Buchstaben, Ziffern, '-', '_' und '.' (beginnt mit Buchstabe/Ziffer)".into());
+        return Err("Short name: only letters (a-z), digits, '-', '_' and '.', starting with a letter or digit".into());
     }
 
     p.directory = normalize_dir(&p.directory, home)?;
@@ -157,7 +191,7 @@ pub fn normalize(mut p: Profile, home: &Path) -> Result<Profile, String> {
         Some(k) => {
             let k = paths::tidy_with(k, home);
             if !is_safe_path(&k) || k.ends_with('/') {
-                return Err("SSH-Key: absoluter Pfad oder ~/…, ohne Leerzeichen und Sonderzeichen".into());
+                return Err("SSH key: must be an absolute path or ~/…, without spaces or special characters".into());
             }
             Some(k)
         }
@@ -167,8 +201,8 @@ pub fn normalize(mut p: Profile, home: &Path) -> Result<Profile, String> {
         None | Some("") => None,
         Some(f) => {
             let f = paths::tidy_with(f, home);
-            if !is_safe_path(&f) || f.ends_with('/') || f == "~/.gitconfig" {
-                return Err("Identitätsdatei: absoluter Pfad oder ~/…, ohne Leerzeichen und Sonderzeichen".into());
+            if !is_safe_dir(&f) || f.ends_with('/') || f == "~/.gitconfig" {
+                return Err("Identity file: must be an absolute path or ~/…, without special characters".into());
             }
             Some(f)
         }
@@ -180,12 +214,44 @@ pub fn normalize(mut p: Profile, home: &Path) -> Result<Profile, String> {
             let host = p.forge_host.as_deref().map(str::trim).filter(|h| !h.is_empty());
             match host.or(forge.default_host()) {
                 Some(h) => Some(validate_host(h)?),
-                None => return Err(format!("{}-Host fehlt", forge.label())),
+                None => return Err(format!("The {} server is missing", forge.label())),
             }
         }
     };
 
     Ok(p)
+}
+
+/// Version of the format of profiles.json. Raise it with every change that an older hanko would
+/// not understand, or would lose when it saves the file: it then refuses the file instead.
+/// - 1: just the list of folders, without a version (up to hanko 0.4)
+/// - 2: `{ "version": 2, "folders": [...] }`
+const FORMAT: u64 = 2;
+
+#[derive(Serialize)]
+struct StoreFile<'a> {
+    version: u64,
+    folders: &'a [Profile],
+}
+
+fn parse_store(text: &str) -> Result<Vec<Profile>, String> {
+    let invalid = |e: &dyn std::fmt::Display| format!("profiles.json is not valid: {e}");
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| invalid(&e))?;
+    let folders = match value {
+        serde_json::Value::Array(_) => value,
+        serde_json::Value::Object(mut file) => {
+            // Before anything else in it is read: the rest may look different by then.
+            let version = file.get("version").and_then(serde_json::Value::as_u64).ok_or_else(|| invalid(&"it has no version"))?;
+            if version > FORMAT {
+                return Err(format!(
+                    "profiles.json was written by a newer hanko (format {version}, this one knows up to {FORMAT})\nPlease update with `hanko upgrade`. Nothing was changed."
+                ));
+            }
+            file.remove("folders").ok_or_else(|| invalid(&"it has no folders"))?
+        }
+        _ => return Err(invalid(&"neither a list nor an object")),
+    };
+    serde_json::from_value(folders).map_err(|e| invalid(&e))
 }
 
 pub struct ProfileStore {
@@ -201,8 +267,7 @@ impl ProfileStore {
         match fs::read_to_string(&self.path) {
             Ok(s) if s.trim().is_empty() => Ok(vec![]),
             Ok(s) => {
-                let mut profiles: Vec<Profile> =
-                    serde_json::from_str(&s).map_err(|e| format!("profiles.json ist ungültig: {e}"))?;
+                let mut profiles = parse_store(&s)?;
                 // Migrate v1 profiles that only had `gitlabHost`.
                 for p in &mut profiles {
                     if p.forge.is_none() && p.forge_host.is_some() {
@@ -212,12 +277,12 @@ impl ProfileStore {
                 Ok(profiles)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
-            Err(e) => Err(format!("profiles.json lesen: {e}")),
+            Err(e) => Err(format!("Could not read profiles.json: {e}")),
         }
     }
 
     pub fn save_all(&self, profiles: &[Profile]) -> Result<(), String> {
-        let json = serde_json::to_string_pretty(profiles).map_err(|e| e.to_string())?;
+        let json = serde_json::to_string_pretty(&StoreFile { version: FORMAT, folders: profiles }).map_err(|e| e.to_string())?;
         crate::fsutil::write_atomic(&self.path, format!("{json}\n").as_bytes())
     }
 
@@ -225,7 +290,7 @@ impl ProfileStore {
         self.load()?
             .into_iter()
             .find(|p| p.id == id)
-            .ok_or_else(|| format!("Profil {id} nicht gefunden"))
+            .ok_or_else(|| format!("Folder {id} not found"))
     }
 
     /// Inserts or updates. Returns the stored profile and, on rename, the
@@ -237,14 +302,14 @@ impl ProfileStore {
             p.id = uuid::Uuid::new_v4().to_string();
         }
         if let Some(o) = all.iter().find(|o| o.id != p.id && o.name.eq_ignore_ascii_case(&p.name)) {
-            return Err(format!("Es gibt schon ein Profil namens {:?}", o.name));
+            return Err(format!("There is already a folder with the short name {:?}", o.name));
         }
         // Also the same folder written differently (`~/x/` and a symlinked `/private/…/x/`).
         let same = |a: &str, b: &str| a == b || paths::real_dir(a, home).is_some_and(|r| paths::real_dir(b, home) == Some(r));
         if let Some(o) = all.iter().find(|o| o.id != p.id && o.directories().any(|a| p.directories().any(|b| same(a, b)))) {
             return Err(match o.linked.iter().find(|a| p.directories().any(|b| same(a, b))) {
-                Some(d) => format!("{d} gehört schon zusätzlich zu „{}“\nZuerst aufheben: hanko unlink {d}", o.name),
-                None => format!("Der Ordner gehört schon zum Profil {:?}", o.name),
+                Some(d) => format!("{d} is already linked to “{}”\nUnlink it first: hanko unlink {}", o.name, paths::shell_arg(d)),
+                None => format!("hanko already manages this folder as {:?}", o.name),
             });
         }
         let previous = match all.iter_mut().find(|o| o.id == p.id) {
@@ -263,7 +328,7 @@ impl ProfileStore {
         let idx = all
             .iter()
             .position(|p| p.id == id)
-            .ok_or_else(|| format!("Profil {id} nicht gefunden"))?;
+            .ok_or_else(|| format!("Folder {id} not found"))?;
         let removed = all.remove(idx);
         self.save_all(&all)?;
         Ok(removed)
@@ -319,6 +384,9 @@ mod tests {
             Profile { ssh_key_path: Some("~/.ssh/k|id>/tmp/p".into()), ..sample() },
             Profile { ssh_key_path: Some("~/.ssh/k(x)".into()), ..sample() },
             Profile { directory: "~/code/*/".into(), ..sample() },
+            Profile { directory: "~/code/a\\b/".into(), ..sample() },
+            Profile { directory: "~/code/a\tb/".into(), ..sample() },
+            Profile { config_file: Some("~/a #b".into()), ..sample() },
             Profile { linked: vec!["~/".into()], ..sample() },
             Profile { linked: vec!["~/x\"]\n[core]".into()], ..sample() },
             Profile { config_file: Some("~/x<y".into()), ..sample() },
@@ -330,6 +398,51 @@ mod tests {
         ];
         for p in bad {
             assert!(normalize(p.clone(), home).is_err(), "should reject {p:?}");
+        }
+    }
+
+    #[test]
+    fn folders_may_contain_spaces() {
+        let home = Path::new("/Users/me");
+        let p = Profile { directory: "/Users/me/Meine Projekte/R&D (alt)".into(), config_file: Some("~/My Config/work".into()), linked: vec!["~/it's/".into()], ..sample() };
+        let p = normalize(p, home).unwrap();
+        assert_eq!((p.directory.as_str(), p.config_file.as_deref()), ("~/Meine Projekte/R&D (alt)/", Some("~/My Config/work")));
+        assert_eq!(p.linked, ["~/it's/"]);
+    }
+
+    #[test]
+    fn short_names_come_from_the_folder() {
+        for (folder, name) in [("work", "work"), ("Meine Projekte", "Meine-Projekte"), ("R&D (alt)", "R-D-alt"), ("Büro", "Buero"), (".dotfiles", "dotfiles"), ("a - b", "a-b")] {
+            assert_eq!(short_name(folder).as_deref(), Some(name));
+            assert!(normalize(Profile { name: name.into(), ..sample() }, Path::new("/Users/me")).is_ok());
+        }
+        assert_eq!(short_name("仕事"), None);
+        assert_eq!(short_name(&"a".repeat(80)).unwrap().len(), 64);
+    }
+
+    /// The list without a version from hanko 0.4 is read and gets one with the next change.
+    /// A file from a newer hanko is refused and stays as it is.
+    #[test]
+    fn store_format_has_a_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profiles.json");
+        let home = Path::new("/Users/me");
+        fs::write(&path, r#"[{"id":"1","name":"u","directory":"~/u/","gitUserName":"U","gitUserEmail":"u@x.de"}]"#).unwrap();
+        let store = ProfileStore::new(path.clone());
+        assert_eq!(store.load().unwrap().len(), 1);
+        store.upsert(sample(), home).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!((json["version"].as_u64(), json["folders"].as_array().unwrap().len()), (Some(FORMAT), 2));
+        assert_eq!(store.load().unwrap().len(), 2);
+
+        let newer = r#"{"version":99,"folders":{"something":"else"}}"#;
+        fs::write(&path, newer).unwrap();
+        assert!(store.load().unwrap_err().contains("newer hanko"));
+        assert!(store.upsert(sample(), home).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), newer);
+        for broken in ["{}", r#"{"version":2}"#, "3", r#"{"version":"2","folders":[]}"#] {
+            fs::write(&path, broken).unwrap();
+            assert!(store.load().unwrap_err().contains("not valid"), "{broken}");
         }
     }
 

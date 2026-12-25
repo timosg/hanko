@@ -11,7 +11,6 @@ use crate::{paths, proc};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 /// One `[include]` / `[includeIf "<condition>"]` section as written in the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,9 +125,9 @@ pub fn ssh_key_from_command(cmd: &str) -> Option<String> {
 pub fn read_file_values(file: &Path) -> Result<HashMap<String, String>, String> {
     let git = paths::resolve_bin("git")?;
     let f = file.to_string_lossy();
-    let out = proc::run(&git, &["config", "--file", &f, "--list", "-z"], None, Duration::from_secs(10))?;
+    let out = proc::run(&git, &["config", "--file", &f, "--list", "-z"], None, proc::GIT_TIMEOUT)?;
     if !out.success() {
-        return Err(format!("{} lesen: {}", file.display(), out.combined()));
+        return Err(format!("Could not read {}: {}", file.display(), out.combined()));
     }
     let mut map = HashMap::new();
     for entry in out.stdout.split('\0').filter(|e| !e.is_empty()) {
@@ -234,7 +233,7 @@ fn plain_gitdir(condition: &str, home: &Path) -> Option<String> {
         return None;
     }
     let dir = paths::contract_tilde_with(pattern, home);
-    profiles::is_safe_path(&dir).then_some(dir).filter(|d| d != "~/" && d != "/")
+    profiles::is_safe_dir(&dir).then_some(dir).filter(|d| d != "~/" && d != "/")
 }
 
 /// No key, or a plain absolute / `~/` key path hanko can store and write back as it is.
@@ -281,9 +280,9 @@ pub fn build_overview(content: &str, home: &Path, profiles: &[Profile]) -> GitOv
                     for (p, dir) in profiles.iter().flat_map(|p| p.directories().map(move |dir| (p, dir))).filter(|(_, dir)| overlaps(dir, d)) {
                         let block_wins = raw.iter().any(|o| o.managed && o.line > r.line);
                         notes.push(if dir == d && block_wins {
-                            format!("Gleicher Ordner wie Profil „{}“; der App-Block steht weiter unten und gewinnt", p.name)
+                            format!("Same folder as “{}”. The hanko block comes later in the file and wins.", p.name)
                         } else {
-                            format!("Überschneidet sich mit Profil „{}“ ({dir})", p.name)
+                            format!("Overlaps with “{}” ({dir})", p.name)
                         });
                     }
                 }
@@ -296,24 +295,24 @@ pub fn build_overview(content: &str, home: &Path, profiles: &[Profile]) -> GitOv
                 && r.paths.len() == 1
                 && duplicates == 1
                 && profile_id.is_none()
-                && profiles::is_safe_path(&file)
+                && profiles::is_safe_dir(&file)
                 && key_ok
                 && identity.as_ref().is_some_and(|i| i.email.is_some());
             if !r.managed && !adoptable {
                 if kind != "gitdir" {
-                    notes.push("Wird nur angezeigt: die App verwaltet nur gitdir-Regeln".into());
+                    notes.push("Shown only: hanko manages just gitdir rules".into());
                 } else if plain.is_none() {
-                    notes.push("Wird nur angezeigt: Muster mit Platzhaltern oder ohne abschließendes /".into());
+                    notes.push("Shown only: the pattern has wildcards or special characters, or no / at the end".into());
                 } else if !exists {
-                    notes.push("Die eingebundene Datei existiert nicht".into());
+                    notes.push("The included file does not exist".into());
                 } else if r.paths.len() > 1 || duplicates > 1 {
-                    notes.push("Mehrere Einträge für dieselbe Bedingung; bitte von Hand zusammenführen".into());
+                    notes.push("Several entries for the same condition. Please merge them by hand.".into());
                 } else if identity.as_ref().is_some_and(|i| i.email.is_none()) {
-                    notes.push("Die Datei setzt keine user.email".into());
-                } else if !profiles::is_safe_path(&file) {
-                    notes.push("Dateipfad mit Leer- oder Sonderzeichen wird nicht unterstützt".into());
+                    notes.push("The file does not set user.email".into());
+                } else if !profiles::is_safe_dir(&file) {
+                    notes.push("File paths with special characters are not supported".into());
                 } else if !key_ok {
-                    notes.push("Der SSH-Key in core.sshCommand muss ein absoluter Pfad oder ~/… ohne Anführungszeichen, Variablen und Sonderzeichen sein".into());
+                    notes.push("The SSH key in core.sshCommand must be an absolute path or ~/…, without quotes, variables, spaces or special characters".into());
                 }
             }
             rules.push(Rule {
@@ -339,7 +338,7 @@ pub fn build_overview(content: &str, home: &Path, profiles: &[Profile]) -> GitOv
     for r in &mut rules {
         let others = files.iter().filter(|(f, l, p)| *f == r.file && *l != r.line && !(r.managed && p.is_some() && *p == r.profile_id)).count();
         if others > 0 && r.kind == "gitdir" {
-            r.notes.push(format!("{} wird auch von {others} weiteren Regel(n) eingebunden", r.file));
+            r.notes.push(format!("{} is also included by {others} other rule(s)", r.file));
         }
     }
     let emails: Vec<Option<(String, usize)>> = rules
@@ -353,7 +352,7 @@ pub fn build_overview(content: &str, home: &Path, profiles: &[Profile]) -> GitOv
         let Some((dir, line)) = own else { continue };
         r.overridden_by = emails.iter().flatten().rfind(|(d, l)| l > line && dir.starts_with(d.as_str())).map(|(d, _)| d.clone());
         if let Some(by) = r.overridden_by.as_ref().filter(|by| *by != dir) {
-            r.notes.push(format!("Gilt gerade nicht: Die Regel für {by} steht weiter unten in ~/.gitconfig, Git nimmt deren Identität"));
+            r.notes.push(format!("Has no effect right now: the rule for {by} comes later in ~/.gitconfig, so Git uses its identity"));
         }
     }
     GitOverview { gitconfig: "~/.gitconfig".into(), global: Identity::default(), rules }
@@ -368,13 +367,13 @@ fn file_stem_name(file: &str) -> String {
         .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' })
         .collect();
     let cleaned = cleaned.trim_matches(['-', '.', '_']).to_string();
-    if cleaned.is_empty() { "profil".into() } else { cleaned }
+    if cleaned.is_empty() { "folder".into() } else { cleaned }
 }
 
 /// A profile prefilled from an adoptable native rule.
 pub fn profile_from_rule(rule: &Rule, global: &Identity, existing: &[Profile]) -> Result<Profile, String> {
     if !rule.adoptable {
-        return Err(format!("Die Regel {:?} kann nicht übernommen werden", rule.condition));
+        return Err(format!("The rule {:?} cannot be adopted", rule.condition));
     }
     let identity = rule.identity.clone().unwrap_or_default();
     let base = file_stem_name(&rule.file);
@@ -384,16 +383,16 @@ pub fn profile_from_rule(rule: &Rule, global: &Identity, existing: &[Profile]) -
         name = format!("{base}-{n}");
         n += 1;
     }
-    let email = identity.email.ok_or("Die Datei setzt keine user.email")?;
+    let email = identity.email.ok_or("The file does not set user.email")?;
     let forge = email.ends_with("users.noreply.github.com").then_some(crate::forge::Forge::Github);
     Ok(Profile {
         id: String::new(),
         name,
-        directory: rule.directory.clone().ok_or("Kein Ordner")?,
+        directory: rule.directory.clone().ok_or("The rule has no folder")?,
         git_user_name: identity
             .name
             .or_else(|| global.name.clone())
-            .ok_or("Weder die Datei noch ~/.gitconfig setzen user.name")?,
+            .ok_or("Neither the file nor ~/.gitconfig sets user.name")?,
         git_user_email: email,
         ssh_key_path: identity.ssh_key,
         forge,

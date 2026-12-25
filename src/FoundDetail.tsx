@@ -16,7 +16,7 @@ export function FoundDetail(props: { rule: Rule; onAdopted: (p: ProfileView) => 
   const id = rule.identity;
   const dir = rule.directory ?? "";
   const leaf = dir.replace(/\/+$/, "").split("/").pop() || dir;
-  const warnings = rule.notes.filter((n) => !n.startsWith("Wird nur angezeigt"));
+  const warnings = rule.notes.filter((n) => !n.startsWith("Shown only"));
 
   return (
     <>
@@ -24,26 +24,26 @@ export function FoundDetail(props: { rule: Rule; onAdopted: (p: ProfileView) => 
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto flex max-w-2xl flex-col gap-7 p-5">
           <Section title="Status" actions={<EditButton rule={rule} onAdopted={props.onAdopted} />}>
-            <Scope icon={<FolderIcon />}>Nur für diesen Ordner</Scope>
+            <Scope icon={<FolderIcon />}>Only for this folder</Scope>
             <ul className="divide-y divide-dashed rounded-xl border bg-card">
               <StatusRow
                 state={rule.overriddenBy ? "warn" : "ok"}
                 icon={<FolderGit2Icon />}
-                title={rule.overriddenBy ? "Gilt gerade nicht" : "Aktiv"}
+                title={rule.overriddenBy ? "Not in effect right now" : "Active"}
                 text={
                   <>
-                    {rule.overriddenBy ? "Eingetragen ist" : "Commits laufen als"} {id?.name ?? "deinem Standard-Namen"} · <span className="text-foreground">{id?.email ?? "?"}</span>
+                    {rule.overriddenBy ? "Set to" : "Commits use"} {id?.name ?? "your default name"} · <span className="text-foreground">{id?.email ?? "?"}</span>
                   </>
                 }
               />
               <StatusRow
                 state={id?.sshKey ? "ok" : "skip"}
                 icon={<KeyRoundIcon />}
-                title={id?.sshKey ? "SSH-Schlüssel" : "Kein eigener SSH-Schlüssel"}
-                text={id?.sshKey ? <span className="font-mono">{id.sshKey}</span> : "Es gilt deine normale SSH-Einstellung."}
+                title={id?.sshKey ? "SSH key" : "No SSH key of its own"}
+                text={id?.sshKey ? <span className="font-mono">{id.sshKey}</span> : "Your normal SSH settings apply."}
               />
-              {id?.signingKey && <StatusRow state="ok" icon={<PenLineIcon />} title="Commits werden signiert" text="Bleibt beim Bearbeiten erhalten." />}
-              <StatusRow state="skip" icon={<FileTextIcon />} title="Von dir eingerichtet" text={<span className="font-mono">{rule.file}</span>} />
+              {id?.signingKey && <StatusRow state="ok" icon={<PenLineIcon />} title="Commits are signed" text="Stays when you edit the folder." />}
+              <StatusRow state="skip" icon={<FileTextIcon />} title="Set up by you" text={<span className="font-mono">{rule.file}</span>} />
             </ul>
             {warnings.map((n) => (
               <p key={n} className="flex items-start gap-1.5 text-[0.85rem] text-amber-700 dark:text-amber-400">
@@ -51,10 +51,10 @@ export function FoundDetail(props: { rule: Rule; onAdopted: (p: ProfileView) => 
                 {n}
               </p>
             ))}
-            <Muted>Anmeldung für glab oder gh und ein neuer SSH-Schlüssel lassen sich einstellen, sobald du den Ordner bearbeitest.</Muted>
+            <Muted>You can set up a glab or gh sign-in and a new SSH key as soon as you edit the folder.</Muted>
           </Section>
           <Muted>
-            Diesen Ordner hast du selbst in ~/.gitconfig eingerichtet. Git nutzt ihn genau so weiter. Erst wenn du ihn bearbeitest, kümmert sich hanko darum.
+            You set up this folder yourself in ~/.gitconfig. Git keeps using it exactly as it is. hanko takes over only when you edit it.
           </Muted>
         </div>
       </ScrollArea>
@@ -66,29 +66,29 @@ export function FoundDetail(props: { rule: Rule; onAdopted: (p: ProfileView) => 
 export function EditButton({ rule, onAdopted, size = "sm" }: { rule: Rule; onAdopted: (p: ProfileView) => void; size?: "xs" | "sm" }) {
   const { busy, run } = useAction();
   const edit = async () => {
-    const res = await run(() => api.adoptRule(rule.condition), "Bearbeiten nicht möglich");
+    const res = await run(() => api.adoptRule(rule.condition), "Could not take over the folder");
     if (res) {
-      toast.success("hanko verwaltet den Ordner jetzt", { description: res.backup ? `Sicherung: ${res.backup}` : undefined });
+      toast.success("hanko now manages the folder", { description: res.backup ? `Backup: ${res.backup}` : undefined });
       onAdopted(res.profile);
     }
   };
   return (
     <ConfirmButton
-      title="Ordner mit hanko bearbeiten?"
+      title="Edit this folder with hanko?"
       description={
         <>
-          hanko verschiebt dafür die Regel für {rule.directory} in seinen Bereich von ~/.gitconfig und legt vorher eine Sicherung an.{" "}
-          {rule.overriddenBy ? "Danach gilt in diesem Ordner wieder seine eigene Identität." : "Git verhält sich danach genauso wie vorher."} Deine Datei {rule.file} bleibt, wo sie ist. hanko ändert darin nur Name, E-Mail und SSH-Schlüssel, und nur wenn du sie
-          änderst.
+          hanko makes a backup and then moves the rule for {rule.directory} into its own part of ~/.gitconfig.{" "}
+          {rule.overriddenBy ? "The folder then uses its own identity again." : "Git behaves exactly as before."} Your file {rule.file} stays where it is. hanko
+          changes only the name, email and SSH key in it, and only when you change them.
         </>
       }
-      confirmLabel="Bearbeiten"
+      confirmLabel="Edit"
       variant="outline"
       size={size}
       disabled={busy}
       onConfirm={edit}
     >
-      {busy ? <Spinner /> : <PencilIcon />} Bearbeiten
+      {busy ? <Spinner /> : <PencilIcon />} Edit
     </ConfirmButton>
   );
 }

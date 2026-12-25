@@ -12,7 +12,7 @@ const DETAILS = "\n\n--- Details ---\n";
 export type ParsedError = { title: string; body: string; details: string };
 
 /** First line is the title, the rest up to the details marker the explanation. */
-export function parseError(text: string, fallbackTitle = "Fehlgeschlagen"): ParsedError {
+export function parseError(text: string, fallbackTitle = "Something went wrong"): ParsedError {
   // Only the first marker counts: what follows may quote another error with details of its own.
   const at = text.indexOf(DETAILS);
   const [message, details] = at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at + DETAILS.length)];
@@ -58,7 +58,7 @@ export function ErrorPanel({ error, onDismiss, className }: { error: ParsedError
           {error.body && <p className="leading-relaxed whitespace-pre-line [overflow-wrap:anywhere] text-foreground/80">{error.body}</p>}
         </div>
         {onDismiss && (
-          <Button size="icon-xs" variant="ghost" aria-label="Meldung schließen" className="-mt-0.5 -mr-1 text-muted-foreground" onClick={onDismiss}>
+          <Button size="icon-xs" variant="ghost" aria-label="Close message" className="-mt-0.5 -mr-1 text-muted-foreground" onClick={onDismiss}>
             <XIcon />
           </Button>
         )}
@@ -66,12 +66,12 @@ export function ErrorPanel({ error, onDismiss, className }: { error: ParsedError
       <div className="flex flex-wrap items-center gap-1 pl-6">
         <Button size="xs" variant="outline" onClick={copy}>
           {copied ? <CheckIcon className="text-emerald-500" /> : <CopyIcon />}
-          {copied ? "Kopiert" : "Fehler kopieren"}
+          {copied ? "Copied" : "Copy error"}
         </Button>
         {error.details && (
           <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             <ChevronRightIcon className={cn("transition-transform", open && "rotate-90")} />
-            Technische Details
+            Technical details
           </Button>
         )}
       </div>

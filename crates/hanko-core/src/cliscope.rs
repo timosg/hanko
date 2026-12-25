@@ -100,7 +100,7 @@ impl CliScope {
 
     fn folder_dir(&self, profile_id: &str, forge: Forge) -> Result<PathBuf, String> {
         if !profiles::is_valid_id(profile_id) {
-            return Err(format!("Ungültige Profil-ID {profile_id:?}"));
+            return Err(format!("Invalid profile ID {profile_id:?}"));
         }
         Ok(self.base.join("cli").join(profile_id).join(forge.cli()))
     }
@@ -135,14 +135,14 @@ impl CliScope {
         if !profiles::is_valid_id(profile_id) || !dir.exists() {
             return Ok(());
         }
-        fs::remove_dir_all(&dir).map_err(|e| format!("{} löschen: {e}", dir.display()))
+        fs::remove_dir_all(&dir).map_err(|e| format!("Could not delete {}: {e}", dir.display()))
     }
 
     /// The folder's login. Without a config directory there is none, and
     /// glab/gh are not even asked (they would create the directory).
     pub fn folder_status(&self, p: &Profile) -> Result<AuthStatus, String> {
         let (Some(forge), Some(host)) = (p.forge, p.forge_host.as_deref()) else {
-            return Err(format!("„{}“ hat keine Anmeldung (GitLab/GitHub) eingestellt", p.name));
+            return Err(format!("“{}” has no sign-in (GitLab/GitHub) set up", p.name));
         };
         if forge == Forge::Github
             && let Some(mut token) = keychain::read(&p.id)?
@@ -166,11 +166,11 @@ impl CliScope {
             if Some(o.id.as_str()) == except || o.forge != Some(forge) || o.forge_host.as_deref() != Some(host) {
                 continue;
             }
-            let st = self.folder_status(o).map_err(|e| format!("Anmeldung von „{}“ prüfen: {e}", o.name))?;
-            out.push((format!("„{}“", o.name), st));
+            let st = self.folder_status(o).map_err(|e| format!("Could not check the sign-in of “{}”: {e}", o.name))?;
+            out.push((format!("“{}”", o.name), st));
         }
         if global {
-            out.push(("die globale Anmeldung".into(), forge::status(&Cfg::Global, forge, host)?));
+            out.push(("the global sign-in".into(), forge::status(&Cfg::Global, forge, host)?));
         }
         Ok(out)
     }
@@ -192,7 +192,7 @@ impl CliScope {
     /// profile id and GitHub server (for the token's variable), most specific first. Both the path as written and the
     /// resolved one (symlinks), since the wrapper compares with `pwd -P`.
     pub fn write_map(&self, profiles: &[Profile]) -> Result<(), String> {
-        fs::create_dir_all(&self.base).map_err(|e| format!("{} anlegen: {e}", self.base.display()))?;
+        fs::create_dir_all(&self.base).map_err(|e| format!("Could not create {}: {e}", self.base.display()))?;
         fsutil::write_atomic(&self.map_file(), render_map(profiles, &self.home).as_bytes())
     }
 
@@ -211,14 +211,14 @@ impl CliScope {
     /// binaries. Cheap, so it runs on every start once installed.
     pub fn write_wrappers(&self) -> Result<(), String> {
         let bin = self.bin_dir();
-        fs::create_dir_all(&bin).map_err(|e| format!("{} anlegen: {e}", bin.display()))?;
+        fs::create_dir_all(&bin).map_err(|e| format!("Could not create {}: {e}", bin.display()))?;
         for forge in [Forge::Github, Forge::Gitlab] {
             let tool = forge.cli();
             let real = paths::resolve_bin(tool).ok();
             let path = bin.join(tool);
             // With a wrong `HANKO_DATA_DIR` this could be the real gh.
             if fs::symlink_metadata(&path).is_ok() && !is_own_wrapper(&path) {
-                return Err(format!("{} ist nicht von hanko und wird nicht überschrieben. Ist HANKO_DATA_DIR richtig gesetzt?", path.display()));
+                return Err(format!("{} does not belong to hanko and will not be overwritten. Is HANKO_DATA_DIR set correctly?", path.display()));
             }
             fsutil::write_atomic(&path, wrapper_script(forge, real.as_deref(), &self.base).as_bytes())?;
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -244,11 +244,11 @@ impl CliScope {
             return Ok(());
         }
         match fs::symlink_metadata(&link) {
-            Ok(m) if !m.file_type().is_symlink() => return Err(format!("{} ist nicht von hanko und wird nicht überschrieben", link.display())),
-            Ok(_) => fs::remove_file(&link).map_err(|e| format!("{} ersetzen: {e}", link.display()))?,
+            Ok(m) if !m.file_type().is_symlink() => return Err(format!("{} does not belong to hanko and will not be overwritten", link.display())),
+            Ok(_) => fs::remove_file(&link).map_err(|e| format!("Could not replace {}: {e}", link.display()))?,
             Err(_) => {}
         }
-        std::os::unix::fs::symlink(&exe, &link).map_err(|e| format!("{} anlegen: {e}", link.display()))
+        std::os::unix::fs::symlink(&exe, &link).map_err(|e| format!("Could not create {}: {e}", link.display()))
     }
 
     /// Wrappers plus links to them in `~/.local/bin`. With `shell_files` also the `PATH` line in
@@ -305,7 +305,7 @@ impl CliScope {
     fn check_links(&self) -> Result<(), String> {
         for (link, target) in self.links() {
             if !link.ends_with("hanko") && fs::symlink_metadata(&link).is_ok() && !is_link_to(&link, &target) {
-                return Err(format!("{} ist nicht von hanko und wird nicht überschrieben", link.display()));
+                return Err(format!("{} does not belong to hanko and will not be overwritten", link.display()));
             }
         }
         Ok(())
@@ -313,11 +313,11 @@ impl CliScope {
 
     fn make_links(&self) -> Result<(), String> {
         let dir = self.link_dir();
-        fs::create_dir_all(&dir).map_err(|e| format!("{} anlegen: {e}", dir.display()))?;
+        fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
         for (link, target) in self.links() {
             // An own `hanko` there (e.g. a copied CLI) stays; `bin/hanko` is missing in test runs.
             if fs::symlink_metadata(&link).is_err() && fs::symlink_metadata(&target).is_ok() {
-                std::os::unix::fs::symlink(&target, &link).map_err(|e| format!("{} anlegen: {e}", link.display()))?;
+                std::os::unix::fs::symlink(&target, &link).map_err(|e| format!("Could not create {}: {e}", link.display()))?;
             }
         }
         Ok(())
@@ -326,7 +326,7 @@ impl CliScope {
     fn remove_links(&self) -> Result<(), String> {
         for (link, target) in self.links() {
             if is_link_to(&link, &target) {
-                fs::remove_file(&link).map_err(|e| format!("{} löschen: {e}", link.display()))?;
+                fs::remove_file(&link).map_err(|e| format!("Could not delete {}: {e}", link.display()))?;
             }
         }
         Ok(())
@@ -362,12 +362,12 @@ impl CliScope {
         let Ok(entries) = fs::read_dir(&bin) else { return Ok(()) };
         for path in entries.filter_map(Result::ok).map(|e| e.path()) {
             if is_own_bin_entry(&path) {
-                fs::remove_file(&path).map_err(|e| format!("{} löschen: {e}", path.display()))?;
+                fs::remove_file(&path).map_err(|e| format!("Could not delete {}: {e}", path.display()))?;
             }
         }
         // Only an empty folder goes; anything else in there is not hanko's.
         match fs::remove_dir(&bin) {
-            Err(e) if e.kind() != std::io::ErrorKind::DirectoryNotEmpty => Err(format!("{} löschen: {e}", bin.display())),
+            Err(e) if e.kind() != std::io::ErrorKind::DirectoryNotEmpty => Err(format!("Could not delete {}: {e}", bin.display())),
             _ => Ok(()),
         }
     }
@@ -383,7 +383,7 @@ impl CliScope {
             let old = match fs::read_to_string(&target) {
                 Ok(s) => Some(s),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => return Err(format!("~/{name} lesen: {e}")),
+                Err(e) => return Err(format!("Could not read ~/{name}: {e}")),
             };
             let text = old.as_deref().unwrap_or("");
             if line.is_none() && !has_block(text) {
@@ -398,7 +398,7 @@ impl CliScope {
         for (file, target, existed, new) in edits {
             // Nothing but hanko's block was in there: the file goes with it.
             if new.is_empty() && file == target {
-                fs::remove_file(&file).map_err(|e| format!("{} löschen: {e}", file.display()))?;
+                fs::remove_file(&file).map_err(|e| format!("Could not delete {}: {e}", file.display()))?;
                 continue;
             }
             // Backup next to the file in the home folder, even if it links into a dotfiles repo.
@@ -418,7 +418,7 @@ impl CliScope {
         if self.has_folder_cfg(&p.id, forge) {
             self.release_shared(p, forge, host, profiles)?;
             let dir = self.folder_dir(&p.id, forge)?;
-            fs::remove_dir_all(&dir).map_err(|e| format!("{} löschen: {e}", dir.display()))?;
+            fs::remove_dir_all(&dir).map_err(|e| format!("Could not delete {}: {e}", dir.display()))?;
         }
         // Last: until here a failed step leaves the folder logged in, so a retry finds everything.
         if forge == Forge::Github {
@@ -510,7 +510,7 @@ fn other_accounts(logins: Vec<(String, AuthStatus)>, login: &str) -> Vec<String>
         // of folders that share one expired token.
         .filter(|(_, st)| !glab::token_rejected(st))
         .filter(|(_, st)| st.has_login() && (st.user.as_deref() != Some(login) || st.accounts.iter().any(|a| a.login != login)))
-        .map(|(name, st)| format!("{name} (als {})", st.user.unwrap_or_else(|| "unbekannt".into())))
+        .map(|(name, st)| format!("{name} (as {})", st.user.unwrap_or_else(|| "unknown".into())))
         .collect()
 }
 
@@ -548,10 +548,12 @@ pub fn release(forge: Forge, own: &AuthStatus, others: &[AuthStatus]) -> Release
 }
 
 /// How every generated wrapper starts (see `wrapper_script_with`): proof that hanko wrote it.
-const WRAPPER_HEADER: &str = "#!/bin/sh\n# hanko: startet ";
+const WRAPPER_HEADER: &str = "#!/bin/sh\n# hanko: runs ";
+/// The same up to hanko 0.4. Still recognised, so an update can replace those wrappers.
+const LEGACY_WRAPPER_HEADER: &str = "#!/bin/sh\n# hanko: startet ";
 
 fn is_own_wrapper(path: &Path) -> bool {
-    fs::read_to_string(path).is_ok_and(|s| s.starts_with(WRAPPER_HEADER))
+    fs::read_to_string(path).is_ok_and(|s| s.starts_with(WRAPPER_HEADER) || s.starts_with(LEGACY_WRAPPER_HEADER))
 }
 
 /// hanko put this into `bin/`: a wrapper, the link to its own binary, or a temp file of them.
@@ -565,7 +567,7 @@ pub(crate) fn is_own_bin_entry(path: &Path) -> bool {
 }
 
 fn ensure_private_dir(dir: &Path) -> Result<(), String> {
-    fs::create_dir_all(dir).map_err(|e| format!("{} anlegen: {e}", dir.display()))?;
+    fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| format!("{}: {e}", dir.display()))
 }
 
@@ -677,7 +679,7 @@ pub fn with_block(text: &str, line: Option<&str>) -> Result<String, String> {
     let mut inside = false;
     for l in text.lines() {
         match l.trim() {
-            BEGIN if inside => return Err("hanko-Startmarker doppelt ohne Endmarker; bitte manuell bereinigen".into()),
+            BEGIN if inside => return Err("hanko start marker twice without an end marker. Please clean it up by hand.".into()),
             BEGIN => inside = true,
             END if inside => inside = false,
             _ if !inside => out.push(l),
@@ -685,7 +687,7 @@ pub fn with_block(text: &str, line: Option<&str>) -> Result<String, String> {
         }
     }
     if inside {
-        return Err(format!("„{BEGIN}“ ohne „{END}“; bitte manuell bereinigen, es wurde nichts geändert"));
+        return Err(format!("“{BEGIN}” without “{END}”. Please clean it up by hand. Nothing was changed."));
     }
     while out.last().is_some_and(|l| l.trim().is_empty()) {
         out.pop();
@@ -695,7 +697,7 @@ pub fn with_block(text: &str, line: Option<&str>) -> Result<String, String> {
         if !s.is_empty() {
             s.push_str("\n\n");
         }
-        s.push_str(&format!("{BEGIN}\n# glab/gh nur mit der Anmeldung des jeweiligen Ordners (verwaltet von hanko)\n{line}\n{END}"));
+        s.push_str(&format!("{BEGIN}\n# glab/gh only with the sign-in of the current folder (managed by hanko)\n{line}\n{END}"));
     }
     if !s.is_empty() {
         s.push('\n');
@@ -1020,18 +1022,18 @@ login_of() { # from: who uses gh's login for $name: global, a folder, or nobody 
 refuse() {
   other=$(printf '%s' "$other" | LC_ALL=C /usr/bin/tr -d '\000-\037\177')
   case "$why" in
-    http) printf 'hanko: Die Adresse beginnt mit http://. gh könnte das Token unverschlüsselt an %s schicken, deshalb abgebrochen. Bitte https:// verwenden.\n' "$other" ;;
-    port) printf 'hanko: %s nennt einen anderen Port als den von %s. gh würde das Token dorthin schicken, deshalb abgebrochen.\n' "$other" "$name" ;;
-    filled) printf 'hanko: In %s setzt gh erst noch Werte aus dem Repo ein, zum Beispiel den Branch. Das Token könnte dadurch an einen anderen Server gehen, deshalb abgebrochen. Bitte den Server ausschreiben.\n' "$other" ;;
+    http) printf 'hanko: Stopped: the address starts with http://, so gh could send the token to %s unencrypted. Please use https://.\n' "$other" ;;
+    port) printf 'hanko: Stopped: %s names another port than that of %s, and gh would send the token there.\n' "$other" "$name" ;;
+    filled) printf 'hanko: Stopped: gh still fills in values from the repo in %s, such as the branch, so the token could go to another server. Please write out the server.\n' "$other" ;;
     login)
-      printf 'hanko: Dieser Ordner ist nur bei %s angemeldet. Für %s würde gh eine andere Anmeldung aus dem Schlüsselbund nehmen, deshalb abgebrochen. ' "$host" "$other"
+      printf 'hanko: Stopped: this folder is signed in to %s only. For %s, gh would use another sign-in from the keychain. ' "$host" "$other"
       login_of
       case "$from" in
-        global) printf 'Es ist deine globale. Du kannst sie mit `hanko global logout github %s` entfernen.\n' "$name" ;;
-        '') printf 'Sie gehört zu keinem Ordner in hanko. Wenn du sie nicht mehr brauchst, lösche in der Schlüsselbundverwaltung die Einträge „gh:%s“.\n' "$name" ;;
-        *) printf 'Es ist die ältere Anmeldung von %s. Melde diesen Ordner in hanko neu an, dann wird sie entfernt.\n' "$from" ;;
+        global) printf 'It is your global one. You can remove it with `hanko global logout github %s`.\n' "$name" ;;
+        '') printf 'It belongs to no folder in hanko. If you no longer need it, delete the “gh:%s” entries in Keychain Access.\n' "$name" ;;
+        *) printf 'It is the older sign-in of %s. Sign in to that folder again in hanko to remove it.\n' "$from" ;;
       esac ;;
-    *) printf 'hanko: %s ist nicht der Server dieses Ordners (%s). gh würde das Token dorthin schicken, deshalb abgebrochen.\n' "$other" "$host" ;;
+    *) printf 'hanko: Stopped: %s is not the server of this folder (%s), and gh would send the token there.\n' "$other" "$host" ;;
   esac >&2
   exit 1
 }
@@ -1152,7 +1154,7 @@ const GLAB_GUARD: &str = r#"for dir in .git "$(git rev-parse --absolute-git-dir 
     LC_ALL=C /usr/bin/grep -aEvq '^ *(#[ -~]*)?$|^(git_protocol|glamour_style|check_update|display_hyperlinks|no_prompt|branch_prefix|remote_alias|telemetry): *[A-Za-z0-9._/-]* *$' "$file" 2>/dev/null
     if [ $? = 1 ]; then continue; fi # 0: something else in it, 2: not readable
   fi
-  printf 'hanko: Dieses Repo hat eine eigene glab-Konfiguration (%s). Sie kann das Token an einen anderen Server schicken, deshalb abgebrochen. Ist sie von dir, übernimm die Werte mit `glab config set --global` und lösche die Datei.\n' "$(printf '%s' "$file" | LC_ALL=C /usr/bin/tr -d '\000-\037\177')" >&2
+  printf 'hanko: Stopped: this repo has its own glab configuration (%s), which can send the token to another server. If it is yours, move the settings with `glab config set --global` and delete the file.\n' "$(printf '%s' "$file" | LC_ALL=C /usr/bin/tr -d '\000-\037\177')" >&2
   exit 1
 done
 "#;
@@ -1171,7 +1173,7 @@ pub fn wrapper_script_with(forge: Forge, real: Option<&Path>, base: &Path, secur
     let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
     let run = match real {
         Some(r) => format!("exec {} \"$@\"", q(&r.to_string_lossy())),
-        None => format!("echo \"hanko: {tool} ist nicht installiert (brew install {tool})\" >&2\nexit 127"),
+        None => format!("echo \"hanko: {tool} is not installed (brew install {tool})\" >&2\nexit 127"),
     };
     // gh: the folder's own token from hanko's keychain entry, if it has one.
     let token = match forge {
@@ -1191,7 +1193,7 @@ fi
 # Without a login here gh would still hand out the global token from the keychain.
 if [ -z "$token" ] && [ ! -s "$base/cli/$profile/gh/hosts.yml" ] && [ "$1" = auth ]; then
   case "$2" in token|git-credential)
-    echo "hanko: gh ist hier nicht angemeldet." >&2
+    echo "hanko: gh is not signed in here." >&2
     exit 1 ;;
   esac
 fi
@@ -1203,13 +1205,13 @@ unset token
         ),
     };
     format!(
-        r#"{WRAPPER_HEADER}{tool} mit der Anmeldung des aktuellen Ordners.
-# Außerhalb der Ordner in hanko gibt es keine Anmeldung. Verwaltet von hanko,
-# Änderungen werden überschrieben.
+        r#"{WRAPPER_HEADER}{tool} with the sign-in of the current folder.
+# Outside the folders in hanko, nothing is signed in. Managed by hanko,
+# changes are overwritten.
 base={base}
 here="$(pwd -P 2>/dev/null || pwd)/"
-# Worktree (oder Submodul): Es zählt wie bei git der Ordner des Haupt-Repos, sonst der aktuelle.
-# Ein gesetztes GIT_DIR (Hooks) zählt mit Absicht: gh und glab arbeiten dann mit demselben Repo.
+# Worktree (or submodule): as in git, the folder of the main repo counts, otherwise the current one.
+# A GIT_DIR that is set (hooks) counts on purpose: gh and glab then work with the same repo.
 gitdir="$(git rev-parse --absolute-git-dir 2>/dev/null)"
 case "$here" in "${{gitdir%/.git}}/"*) gitdir= ;; esac
 profile={NONE}
@@ -1224,7 +1226,7 @@ if [ -r "$base/folders.tsv" ]; then
   if [ "$profile" = {NONE} ]; then pick "$here"; fi
 fi
 if [ "$profile" = {NONE} ] && [ "$1" = auth ] && [ "$2" = login ]; then
-  echo "hanko: {tool}-Anmeldungen gelten nur pro Ordner. Bitte in hanko oder in einem Ordner aus hanko anmelden." >&2
+  echo "hanko: {tool} sign-ins apply per folder only. Please sign in with hanko, or inside one of its folders." >&2
   exit 1
 fi
 export {var}="$base/cli/$profile/{tool}"
@@ -1280,12 +1282,12 @@ mod tests {
     /// Another account on the same GitLab server blocks a login, the same one does not.
     #[test]
     fn only_other_accounts_conflict() {
-        let logins = |s: AuthStatus| vec![("„x“".to_string(), s)];
+        let logins = |s: AuthStatus| vec![("“x”".to_string(), s)];
         assert!(other_accounts(logins(st(Forge::Gitlab, Some("t"), true, &["t"])), "t").is_empty());
-        assert_eq!(other_accounts(logins(st(Forge::Gitlab, Some("a"), true, &["a"])), "t"), ["„x“ (als a)"]);
+        assert_eq!(other_accounts(logins(st(Forge::Gitlab, Some("a"), true, &["a"])), "t"), ["“x” (as a)"]);
         // Expired: the user is still someone else. No login at all: nobody to disturb.
         assert_eq!(other_accounts(logins(st(Forge::Gitlab, Some("a"), false, &["a"])), "t").len(), 1);
-        assert_eq!(other_accounts(logins(st(Forge::Gitlab, None, true, &[])), "t"), ["„x“ (als unbekannt)"]);
+        assert_eq!(other_accounts(logins(st(Forge::Gitlab, None, true, &[])), "t"), ["“x” (as unknown)"]);
         assert!(other_accounts(logins(AuthStatus::logged_out(Forge::Gitlab, "h")), "t").is_empty());
     }
 
@@ -1301,9 +1303,9 @@ mod tests {
     /// A refused token does not block signing in again, an unknown account does.
     #[test]
     fn expired_logins_do_not_conflict() {
-        let conflicts = |out: &str| other_accounts(vec![("„x“".into(), glab::parse_status("git401.x", false, out))], "t");
+        let conflicts = |out: &str| other_accounts(vec![("“x”".into(), glab::parse_status("git401.x", false, out))], "t");
         assert!(conflicts("x git401.x: API call failed: GET https://git401.x/api/v4/user: 401 {message: 401 Unauthorized}\n! Token found: ***").is_empty());
-        assert_eq!(conflicts("x git401.x: API call failed: GET https://git401.x/api/v4/user: 502\n✓ Token found: ***"), ["„x“ (als unbekannt)"]);
+        assert_eq!(conflicts("x git401.x: API call failed: GET https://git401.x/api/v4/user: 502\n✓ Token found: ***"), ["“x” (as unknown)"]);
         assert!(conflicts("x git401.x: API call failed: 502\n! No token found (checked config file, keyring, and environment variables).").is_empty());
     }
 
@@ -1441,7 +1443,7 @@ mod tests {
         fs::create_dir_all(scope.link_dir()).unwrap();
         let gh = scope.link_dir().join("gh");
         fs::write(&gh, "mine").unwrap();
-        assert!(scope.install(&[], false).unwrap_err().contains("nicht von hanko"));
+        assert!(scope.install(&[], false).unwrap_err().contains("does not belong to hanko"));
         assert!(!scope.bin_dir().exists());
         scope.uninstall().unwrap();
         assert_eq!(fs::read_to_string(&gh).unwrap(), "mine");
@@ -1467,7 +1469,7 @@ mod tests {
         for f in ["backup.sh", "gh", "hanko"] {
             fs::write(bin.join(f), "#!/bin/sh\necho mine\n").unwrap();
         }
-        assert!(scope.install(&[], false).unwrap_err().contains("nicht von hanko"));
+        assert!(scope.install(&[], false).unwrap_err().contains("does not belong to hanko"));
         scope.uninstall().unwrap();
         for f in ["backup.sh", "gh", "hanko"] {
             assert_eq!(fs::read_to_string(bin.join(f)).unwrap(), "#!/bin/sh\necho mine\n", "{f}");
@@ -1956,12 +1958,12 @@ case "$5" in id-a) echo tok-a ;; id-c) echo tok-c ;; *) exit 44 ;; esac"#,
         };
         let url = "https://github.com/o/r/pull/1";
         let text = advice(url);
-        assert!(text.contains(&format!("ältere Anmeldung von {}/.", canon(&b))) && !text.contains("global logout"), "{text}");
+        assert!(text.contains(&format!("older sign-in of {}/.", canon(&b))) && !text.contains("global logout"), "{text}");
         fs::write(home.join(".config/gh/hosts.yml"), "github.com:\n    user: x\n").unwrap();
         assert!(advice(url).contains("`hanko global logout github github.com`"));
         fs::remove_file(home.join(".config/gh/hosts.yml")).unwrap();
         fs::remove_file(base.join("cli/id-b/gh/hosts.yml")).unwrap();
-        assert!(advice(url).contains("„gh:github.com“"));
+        assert!(advice(url).contains("“gh:github.com”"));
         // The folder itself is signed in there, by hand.
         fs::create_dir_all(base.join("cli/id-a/gh")).unwrap();
         fs::write(base.join("cli/id-a/gh/hosts.yml"), "old.example:\n    user: x\n").unwrap();

@@ -7,12 +7,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 const kindLabel: Record<Rule["kind"], string> = {
-  gitdir: "Ordner",
-  "gitdir/i": "Ordner (i)",
+  gitdir: "Folder",
+  "gitdir/i": "Folder (i)",
   onbranch: "Branch",
   hasconfig: "Remote",
-  include: "Immer",
-  other: "Sonstige",
+  include: "Always",
+  other: "Other",
 };
 
 export function GitConfigPage(props: {
@@ -28,31 +28,31 @@ export function GitConfigPage(props: {
   return (
     <div className="flex flex-col gap-6">
       <Muted>
-        Git wählt die Identität über <Mono>includeIf</Mono>-Regeln in <Mono>~/.gitconfig</Mono>. hanko schreibt seine Regeln in einen eigenen, markierten
-        Block und fasst den Rest der Datei nur an, wenn du einen selbst eingerichteten Ordner bearbeitest oder die Standard-Identität änderst. Vorher entsteht jeweils eine Sicherung.
+        Git picks the identity through <Mono>includeIf</Mono> rules in <Mono>~/.gitconfig</Mono>. hanko writes its rules into a marked block of its own and
+        changes the rest of the file only when you edit a folder you set up yourself or change the default identity. It makes a backup every time.
       </Muted>
 
       <Section
         title={
           <>
-            Deine Regeln <span className="font-normal text-muted-foreground">{overview ? native.length : ""}</span>
+            Your rules <span className="font-normal text-muted-foreground">{overview ? native.length : ""}</span>
           </>
         }
       >
-        <Muted>Regeln außerhalb des hanko-Blocks. Ordner-Regeln erscheinen auch als Karte. Bearbeitest du so einen Ordner, verschiebt hanko die Regel in seinen Block; die eingebundene Datei bleibt, wo sie ist.</Muted>
+        <Muted>Rules outside the hanko block. Folder rules also appear as cards. When you edit such a folder, hanko moves the rule into its block, and the included file stays where it is.</Muted>
         <RuleList
           rules={overview ? native : null}
           profiles={props.profiles}
           onOpenProfile={props.onOpenProfile}
           onOpenFound={props.onOpenFound}
-          empty="Keine eigenen include-Regeln."
+          empty="No include rules of your own."
         />
       </Section>
 
       <Section
         title={
           <>
-            hanko-Block <span className="font-normal text-muted-foreground">{overview ? managed.length : ""}</span>
+            hanko block <span className="font-normal text-muted-foreground">{overview ? managed.length : ""}</span>
           </>
         }
       >
@@ -61,7 +61,7 @@ export function GitConfigPage(props: {
           profiles={props.profiles}
           onOpenProfile={props.onOpenProfile}
           onOpenFound={props.onOpenFound}
-          empty="Noch kein Ordner aktiv."
+          empty="No active folder yet."
         />
       </Section>
     </div>
@@ -107,7 +107,7 @@ function RuleRow({
   onOpenFound: (condition: string) => void;
 }) {
   const id = rule.identity;
-  const target = rule.directory ?? (rule.condition ? rule.condition.replace(/^[^:]+:/, "") : "alle Repos");
+  const target = rule.directory ?? (rule.condition ? rule.condition.replace(/^[^:]+:/, "") : "all repos");
 
   return (
     <div className={cn("flex flex-wrap items-start gap-2 px-2.5 py-2 text-xs", !rule.adoptable && !rule.managed && "bg-muted/20")}>
@@ -141,7 +141,7 @@ function RuleRow({
             <span className="min-w-0 [overflow-wrap:anywhere]">
               {[id.name, id.email].filter(Boolean).join(" · ")}
               {id.sshKey && <span className="font-mono"> · {id.sshKey}</span>}
-              {id.signingKey && " · signiert"}
+              {id.signingKey && " · signed"}
             </span>
           </div>
         )}
@@ -150,10 +150,10 @@ function RuleRow({
             key={n}
             className={cn(
               "flex items-start gap-1 text-[0.81rem]",
-              n.startsWith("Wird nur angezeigt") ? "text-muted-foreground/80" : "text-amber-700 dark:text-amber-400",
+              n.startsWith("Shown only") ? "text-muted-foreground/80" : "text-amber-700 dark:text-amber-400",
             )}
           >
-            {n.startsWith("Wird nur angezeigt") ? (
+            {n.startsWith("Shown only") ? (
               <InfoIcon className="mt-[0.2em] size-3 shrink-0" />
             ) : (
               <TriangleAlertIcon className="mt-[0.2em] size-3 shrink-0" />
@@ -169,7 +169,7 @@ function RuleRow({
           </Button>
         ) : rule.adoptable ? (
           <Button size="xs" variant="ghost" onClick={() => onOpenFound(rule.condition)}>
-            Öffnen <ArrowRightIcon />
+            Open <ArrowRightIcon />
           </Button>
         ) : null}
       </div>
