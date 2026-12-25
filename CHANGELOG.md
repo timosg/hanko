@@ -13,12 +13,12 @@ Versions up to 0.4.0 are described in the [releases on GitHub](https://github.co
   with an error and leave the file as it is.
 - `--json`: `loginError` of `hanko add` is now an object with `message`, `hint` and `details` instead of text.
 - `--json`: `hanko remove` now needs `--yes`, like `hanko uninstall`.
+- `--json`: errors are now one line of JSON on stderr instead of text.
 
 ### Added
 
 - Folders can contain spaces, for example `~/code/My Projects`. hanko makes the short name from it (`My-Projects`). Paths of SSH keys still
   cannot contain spaces.
-- `--json`: errors are one line of JSON on stderr.
 - `--json`: `hanko status` says in `authError` why a sign-in could not be checked.
 - The documentation lists the exit codes, the JSON output of every command and what will stay the same from 1.0 on.
 
@@ -26,3 +26,5 @@ Versions up to 0.4.0 are described in the [releases on GitHub](https://github.co
 
 - `hanko add --json` reported `"applied": false` for a folder that was active.
 - hanko no longer gives up when macOS takes about ten seconds to start `git`, and says so if a program does time out.
+- `hanko remove` checks the mate companions again right away, not only with the next `hanko`.
+- Folders whose umlauts or accents macOS stores as two characters (`u` and `¨`) were refused. They now work, however you type them.

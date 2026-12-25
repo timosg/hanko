@@ -273,7 +273,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>, window: Option<fn() -> Resu
             let (before, after) = match cmd {
                 // Scripts poll `--json`: that only reads.
                 Cmd::Status { .. } => (!out.json, false),
-                Cmd::Add(_) | Cmd::Edit(_) | Cmd::Activate { .. } | Cmd::Adopt { .. } | Cmd::Shell { action: Some(ShellCmd::Install { .. }) } => (false, true),
+                Cmd::Add(_) | Cmd::Edit(_) | Cmd::Remove { .. } | Cmd::Activate { .. } | Cmd::Adopt { .. } | Cmd::Shell { action: Some(ShellCmd::Install { .. }) } => (false, true),
                 _ => (false, false),
             };
             if before {

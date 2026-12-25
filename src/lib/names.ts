@@ -7,7 +7,8 @@ export const leafOf = (dir: string) => dir.replace(/\/+$/, "").split("/").pop() 
 /** The short name hanko gives a folder without one, as the backend does it. "" if nothing usable is left. */
 export const shortName = (dir: string) =>
   leafOf(dir)
-    .normalize("NFC")
+    // Decomposed letters (`ü` as `u` and a mark), as macOS keeps some names.
+    .replace(/([A-Za-z0-9])([\u0300-\u036f]+)/g, (_, c: string, marks: string) => (marks === "\u0308" && SPELLED[(c + marks).normalize("NFC")]) || "-")
     .replace(/[äöüÄÖÜß]/g, (c) => SPELLED[c])
     .replace(/[^A-Za-z0-9_.]+/g, "-")
     .replace(/^[^A-Za-z0-9]+/, "")

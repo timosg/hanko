@@ -95,6 +95,39 @@ pub fn tidy_with(path: &str, home: &Path) -> String {
     contract_tilde_with(&out, home)
 }
 
+/// `path` (`~/…` or absolute) with the names spelled as they are on the disk. macOS finds `Büro`
+/// whether `ü` is one character or `u` and a mark, but git compares `gitdir:` rules byte by byte.
+/// Symlinks and what does not exist stay as they are.
+pub fn as_on_disk(path: &str, home: &Path) -> String {
+    use std::os::unix::fs::MetadataExt;
+    if path.is_ascii() {
+        return path.to_string();
+    }
+    let Ok(abs) = expand_tilde_with(path, home) else { return path.to_string() };
+    let mut out = PathBuf::new();
+    for part in abs.components() {
+        let name = part.as_os_str();
+        let spelled = (|| {
+            if name.is_ascii() {
+                return None;
+            }
+            let wanted = std::fs::symlink_metadata(out.join(name)).ok()?;
+            let names: Vec<_> = std::fs::read_dir(&out).ok()?.filter_map(Result::ok).collect();
+            if names.iter().any(|e| e.file_name() == name) {
+                return None;
+            }
+            // Same file under another name: only the spelling differs.
+            names.into_iter().find(|e| e.path().symlink_metadata().is_ok_and(|m| (m.dev(), m.ino()) == (wanted.dev(), wanted.ino()))).map(|e| e.file_name())
+        })();
+        out.push(spelled.as_deref().unwrap_or(name));
+    }
+    let mut out = out.to_string_lossy().into_owned();
+    if path.ends_with('/') && !out.ends_with('/') {
+        out.push('/');
+    }
+    contract_tilde_with(&out, home)
+}
+
 /// Absolute, with symlinks resolved up to the deepest part that exists
 /// (`/var/…` and `/private/var/…` compare equal even for a folder not created yet).
 /// Relative paths count from the current directory.

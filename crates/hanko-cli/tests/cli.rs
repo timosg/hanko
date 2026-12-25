@@ -1086,3 +1086,33 @@ fn profiles_file_has_a_version() {
     assert!(h.hanko(&["edit", "kunde", "--email", "x@x"]).unwrap_err().contains("newer hanko"));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
 }
+
+/// Two folders fit, one goes: the companion follows the other right away.
+#[test]
+fn removing_a_folder_checks_the_companions_again() {
+    let h = Home::new(&[]);
+    h.companions(&[("firma", "firma.de")]);
+    h.add("a", &["--gitlab", "firma.de"]);
+    h.add("b", &["--gitlab", "firma.de"]);
+    assert_eq!(h.mail("c/firma"), "global@x");
+    h.hanko(&["rm", "b", "--yes"]).unwrap();
+    assert_eq!(h.mail("c/firma"), "a@x");
+}
+
+/// macOS finds `Büro` in either spelling, git only in the one on the disk.
+#[test]
+fn umlauts_work_in_either_spelling() {
+    let (decomposed, composed) = ("Bu\u{308}ro", "B\u{fc}ro");
+    for on_disk in [decomposed, composed] {
+        for typed in [decomposed, composed] {
+            let h = Home::new(&[]);
+            let repo = format!("{on_disk}/repo");
+            assert!(h.run("/usr/bin/git", &["init", "-q", &h.s(&repo)]).status.success());
+            h.hanko(&["add", &format!("~/{typed}"), "--email", "b@x"]).unwrap();
+            assert_eq!(h.email(&repo), "b@x", "{on_disk:?} typed as {typed:?}");
+            assert!(h.hanko(&["list"]).unwrap().contains("Buero"));
+            h.hanko(&["rm", &format!("~/{typed}"), "--yes"]).unwrap();
+            assert_eq!(h.email(&repo), "global@x");
+        }
+    }
+}

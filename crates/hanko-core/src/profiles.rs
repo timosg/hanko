@@ -71,17 +71,39 @@ pub fn is_safe_path(s: &str) -> bool {
 /// would need escaping there) and in `folders.tsv`, never in a shell command, so unlike in
 /// [`is_safe_path`] spaces and harmless punctuation are fine. Not globs (`*`, `?`, `[`), which
 /// `gitdir:` would expand, and nothing git would cut off at the end of a line.
+/// macOS keeps some names decomposed (`ü` as `u` and a mark), so marks are letters here, too.
 pub fn is_safe_dir(s: &str) -> bool {
     !s.ends_with(' ')
         && (s.starts_with("~/") || s.starts_with('/'))
-        && s.chars().all(|c| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | '@' | '~' | ' ' | '(' | ')' | '&' | '\'' | ','))
+        && s.chars().all(|c| c.is_alphanumeric() || is_mark(c) || matches!(c, '/' | '.' | '_' | '-' | '+' | '@' | '~' | ' ' | '(' | ')' | '&' | '\'' | ','))
+}
+
+/// Marks of decomposed letters: accents and dots, and the two of Japanese kana.
+fn is_mark(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}')
 }
 
 /// A valid short name made from a folder's name: `Meine Projekte` becomes `Meine-Projekte`.
-/// `None` if nothing usable is left.
+/// `None` if nothing usable is left. A decomposed letter gives the same as the letter in one piece.
 pub fn short_name(folder: &str) -> Option<String> {
     let mut out = String::new();
-    for c in folder.chars() {
+    let mut chars = folder.chars().peekable();
+    while let Some(c) = chars.next() {
+        let mut marks = String::new();
+        while c.is_ascii_alphanumeric() && let Some(m) = chars.next_if(|m| ('\u{300}'..='\u{36f}').contains(m)) {
+            marks.push(m);
+        }
+        let c = match (c, marks.as_str()) {
+            (c, "") => c,
+            ('a', "\u{308}") => 'ä',
+            ('o', "\u{308}") => 'ö',
+            ('u', "\u{308}") => 'ü',
+            ('A', "\u{308}") => 'Ä',
+            ('O', "\u{308}") => 'Ö',
+            ('U', "\u{308}") => 'Ü',
+            // As `é` in one piece: not a letter for the short name.
+            _ => '-',
+        };
         match c {
             'ä' => out.push_str("ae"),
             'ö' => out.push_str("oe"),
@@ -147,7 +169,7 @@ pub fn validate_identity(name: &str, email: &str) -> Result<(String, String), St
 }
 
 fn normalize_dir(dir: &str, home: &Path) -> Result<String, String> {
-    let mut dir = paths::tidy_with(dir.trim(), home);
+    let mut dir = paths::as_on_disk(&paths::tidy_with(dir.trim(), home), home);
     if !dir.ends_with('/') {
         dir.push('/');
     }
@@ -415,6 +437,10 @@ mod tests {
         for (folder, name) in [("work", "work"), ("Meine Projekte", "Meine-Projekte"), ("R&D (alt)", "R-D-alt"), ("Büro", "Buero"), (".dotfiles", "dotfiles"), ("a - b", "a-b")] {
             assert_eq!(short_name(folder).as_deref(), Some(name));
             assert!(normalize(Profile { name: name.into(), ..sample() }, Path::new("/Users/me")).is_ok());
+        }
+        // Decomposed, as macOS keeps some names: the same as in one piece.
+        for (decomposed, composed) in [("Bu\u{308}ro", "Büro"), ("A\u{308}rzte", "Ärzte"), ("Cafe\u{301} x", "Café x"), ("u\u{308}\u{301}x", "ǘx")] {
+            assert_eq!(short_name(decomposed), short_name(composed), "{composed}");
         }
         assert_eq!(short_name("仕事"), None);
         assert_eq!(short_name(&"a".repeat(80)).unwrap().len(), 64);
